@@ -128,7 +128,7 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | Failure looks like | a failed check on a useful run, where the memory it wrote was still worth keeping. Report it as an FR: that is the case against ever flipping this |
 | Flips | never automatically. The flag goes on for a window only after the reports read clean, and the default changes only by a new owner decision, because a wrong delete cannot be undone |
 
-### 9. `AINDY_TOOL_IDEMPOTENCY_STRICT=1` — `IDEM-13` (strict on the TOOL seam) — **status: on in Claw (app server) since 2026-11-29; blocked on `IDEM-15`**
+### 9. `AINDY_TOOL_IDEMPOTENCY_STRICT=1` — `IDEM-13` (strict on the TOOL seam) — **status: on in Claw (app server) since 2026-11-29; `IDEM-15` fixed on `main` (#1017), unreleased**
 
 | | |
 |---|---|
@@ -138,7 +138,9 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | Absence signal | 7 days of real use with the gateway on: read `effect_records` in `claw_witness` (no row left `pending`; `success` growing) and `aindy_effect_gate_outcomes_total` at Claw's `/metrics/aindy` (no `degraded*`). Counters reset on a restart — read before every recreate |
 | Failure looks like | a message delivered twice in one turn; a `pending` row that outlives the send; `degraded` with no visible contention |
 | ★ Found on day 0 | **stub 5×5 (25 concurrent): strict on delivered 21, not 5** — the lock connection comes from the same pool (`IDEM-15`). Ordinary use stays far below that, so the soak can run, but the default cannot move until `IDEM-15` is fixed and a CI test runs above the pool size |
-| Flips | not before `IDEM-15` is fixed AND the absence window reads clean; a new owner decision either way |
+| ★ `IDEM-15` fixed (#1017, 2026-11-29) | waiters no longer hold a connection: Claw 25-way → 5 deliveries with the fix mounted. **Claw runs released 2.42.0, without it**, until a release carries it — ordinary use is far below the old cliff, so the window still counts |
+| Baseline at the 18:13Z recreate (redeploy to `master`) | `effect_records`: 100 `success`, **1 `pending`** — `332446d5…`, 17:52Z, a deliberately pool-starved probe (40 sends vs pool 30), a key nothing retries. Every other row from before the window is a probe too. A `pending` row CREATED after 18:13Z is a finding |
+| Flips | after a release carries #1017, Claw adopts it, and the absence window reads clean; a new owner decision either way |
 
 ---
 
