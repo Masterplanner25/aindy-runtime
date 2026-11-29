@@ -305,3 +305,57 @@ def test_an_operator_pinning_local_still_gets_json(tmp_path):
 
     assert not (state_root / "workflow_framework.sqlite3").exists(), "declaration overrode the operator"
     assert list((state_root / "workflow_framework" / "runs").iterdir()), "no JSON record written"
+
+
+# ── nodus-lang 6.0.0 #797: the declaration is what keeps a stranded JSON store harmless ──
+#
+# From 6.0.0 nodus's DEFAULT store is SQLite, and it refuses to open beside JSON run records
+# it cannot see (`StrandedRunsError`). A deployment upgraded from before #611 (2.11.0) can
+# hold such records under its run-state root. An EXPLICIT `sqlite` keeps its 5.x meaning, so
+# the worker's declaration turns that refusal into nothing. The stranded record is made by
+# nodus itself (a run on the `local` backend), so its format cannot drift from nodus's.
+
+
+def _run_workflow_in_process(monkeypatch, root, backend):
+    # nodus builds its default workflow runner once per process and keeps its store, so a
+    # second run in this process would reuse the first test's root and backend. A worker's
+    # environment is fixed at start, so production never changes them mid-process.
+    from nodus_lang_workflow.runner import reset_default_workflow_runner
+
+    reset_default_workflow_runner()
+    monkeypatch.setenv("NODUS_RUN_STATE_ROOT", str(root))
+    monkeypatch.setenv("NODUS_WORKFLOW_AUTOSWEEP", "0")
+    if backend is None:
+        monkeypatch.delenv("NODUS_WORKFLOW_STORE_BACKEND", raising=False)
+    else:
+        monkeypatch.setenv("NODUS_WORKFLOW_STORE_BACKEND", backend)
+    return nodus_worker.run_one({"script": _WORKFLOW_SRC, "state": {}, "context": {"user_id": "t"}})
+
+
+@pytest.fixture
+def stranded_root(tmp_path, monkeypatch):
+    root = tmp_path / "state"
+    made = _run_workflow_in_process(monkeypatch, root, "local")
+    assert made["status"] == "success", made
+    runs = list((root / "workflow_framework" / "runs").rglob("*.json"))
+    assert runs, "the local backend wrote no JSON run record, so nothing is stranded"
+    yield root
+    from nodus_lang_workflow.runner import reset_default_workflow_runner
+
+    reset_default_workflow_runner()  # leave no runner bound to this deleted tmp root
+
+
+def test_a_stranded_json_store_does_not_stop_a_declared_sqlite_guest(stranded_root, monkeypatch):
+    result = _run_workflow_in_process(monkeypatch, stranded_root, "sqlite")
+    assert result["status"] == "success", result
+
+
+def test_control_the_same_store_refuses_an_undeclared_guest_on_nodus_6(stranded_root, monkeypatch):
+    """Without the declaration nodus 6 refuses, so the test above is the declaration at work."""
+    import importlib.metadata as md
+
+    if int(md.version("nodus-lang").split(".")[0]) < 6:
+        pytest.skip("the default store is JSON before nodus-lang 6.0.0; nothing to refuse")
+    result = _run_workflow_in_process(monkeypatch, stranded_root, None)
+    assert result["status"] == "failure", result
+    assert "migrate-store" in str(result.get("error")), result
