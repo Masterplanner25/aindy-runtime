@@ -7,6 +7,24 @@ import types
 import importlib
 from pathlib import Path
 
+# nodus keeps workflow run records and graph state under `NODUS_RUN_STATE_ROOT`, defaulting to
+# `<cwd>/.nodus`. Tests that call `nodus_worker.run_one` in-process run guest workflows there,
+# so a local checkout accumulated thousands of JSON run records in the repo's own `.nodus/`.
+# From nodus-lang 6.0.0 the default store is SQLite and refuses to open beside JSON records it
+# cannot see (`StrandedRunsError`, #797), which failed every in-process workflow test on a dev
+# machine while a fresh CI checkout passed. One throwaway root per test session keeps every
+# suite on empty state, as nodus's own dependent-suite gate does. An explicit value wins.
+# Production never reaches this path: the worker entry points declare their backend
+# (`declare_guest_state_environment`) and deployment sets the root.
+if not os.environ.get("NODUS_RUN_STATE_ROOT", "").strip():
+    import atexit
+    import shutil
+    import tempfile
+
+    _nodus_state_root = tempfile.mkdtemp(prefix="aindy-tests-nodus-state-")
+    os.environ["NODUS_RUN_STATE_ROOT"] = _nodus_state_root
+    atexit.register(shutil.rmtree, _nodus_state_root, True)
+
 # Prefer the real prometheus_client when it is installed because tests
 # inspect registry samples and hit the mounted /metrics ASGI app.
 if "prometheus_client" not in sys.modules:
