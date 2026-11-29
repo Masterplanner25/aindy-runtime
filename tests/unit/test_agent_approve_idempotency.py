@@ -156,7 +156,7 @@ def test_sequential_double_approve_executes_once(
 # ---------------------------------------------------------------------------
 
 def test_repro_cancel_retry_executes_once(
-    runtime_only_app, runtime_only_client, mock_db, monkeypatch
+    runtime_only_app, runtime_only_client, private_session_factory, monkeypatch
 ):
     """
     Repro shape: first approve starts, execute_run runs in background (status='executing').
@@ -164,15 +164,22 @@ def test_repro_cancel_retry_executes_once(
 
     Since AGENT-APPROVE-001b, execute_run fires in a background thread. The test
     waits for the first execution to commit 'executing' before issuing the retry.
+
+    Private engine, like shape 1. On the shared fixture the background thread's
+    `bg_db.close()` runs AFTER `execute_event` is set, and closing any session under
+    `StaticPool` rolls back the one shared transaction; when that close landed while the
+    retry was reading, the run vanished and the retry got 404 "Run not found or not
+    approvable" (seen once in CI, 2026-11-29, run 46222457070).
     """
     user = _fake_user()
     uid = user["sub"]
     runtime_only_app.dependency_overrides[get_current_user] = lambda: user
     monkeypatch.setitem(registry._trigger_evaluators, "user", _approving_evaluator)
 
-    run = _make_pending_run(mock_db, user_id=uuid.UUID(uid))
-    run_id = str(run.id)
-    run_db_id = run.id
+    with private_session_factory() as seed:
+        run = _make_pending_run(seed, user_id=uuid.UUID(uid))
+        run_id = str(run.id)
+        run_db_id = run.id
 
     execute_calls: list[str] = []
     execute_event = threading.Event()
@@ -212,7 +219,7 @@ def test_repro_cancel_retry_executes_once(
 # Shape 3: concurrent race — CAS rowcount=0 for a second concurrent attempt
 # ---------------------------------------------------------------------------
 
-def test_concurrent_race_repro_cas_rowcount(mock_db, monkeypatch):
+def test_concurrent_race_repro_cas_rowcount(private_session_factory, monkeypatch):
     """
     Concurrent race: after approve_run commits 'approved', any concurrent
     UPDATE WHERE status='pending_approval' returns rowcount=0.
@@ -222,12 +229,17 @@ def test_concurrent_race_repro_cas_rowcount(mock_db, monkeypatch):
     Under PostgreSQL READ COMMITTED the second UPDATE also blocks until the
     first commits, then finds rowcount=0. Under SQLite (test harness) the
     operations serialize naturally and the result is the same.
+
+    Private engine: on the shared fixture the background thread's session close could roll
+    back the one shared transaction, deleting the run, and the CAS below would then return
+    rowcount=0 because there was no row at all. The liveness read before it rules that out.
     """
     from AINDY.agents.agent_runtime.approvals import approve_run
 
     user_id = uuid.uuid4()
-    run = _make_pending_run(mock_db, user_id=user_id)
-    run_db_id = run.id
+    with private_session_factory() as seed:
+        run = _make_pending_run(seed, user_id=user_id)
+        run_db_id = run.id
 
     execute_calls: list[str] = []
     execute_event = threading.Event()
@@ -242,7 +254,8 @@ def test_concurrent_race_repro_cas_rowcount(mock_db, monkeypatch):
         patch("AINDY.agents.agent_runtime.execute_run", side_effect=_fake_execute),
         patch("AINDY.agents.agent_runtime.approvals.record_agent_event", return_value="evt-3"),
     ):
-        approve_run(run_id=str(run.id), user_id=str(user_id), db=mock_db)
+        with private_session_factory() as caller_db:
+            approve_run(run_id=str(run_db_id), user_id=str(user_id), db=caller_db)
 
     assert execute_event.wait(timeout=5), "background execute_run did not fire within 5 s"
     assert len(execute_calls) == 1
@@ -251,12 +264,17 @@ def test_concurrent_race_repro_cas_rowcount(mock_db, monkeypatch):
     # Both callers read 'pending_approval' before either committed; the first
     # caller already won and committed 'approved'. The second caller's UPDATE
     # must return rowcount=0, proving execute_run would not be called.
-    rows = mock_db.execute(
-        sqla_update(AgentRun)
-        .where(AgentRun.id == run_db_id, AgentRun.status == "pending_approval")
-        .values(status="approved", approved_at=datetime.now(timezone.utc))
-        .execution_options(synchronize_session=False)
-    ).rowcount
+    with private_session_factory() as second_caller:
+        # Liveness: the row is there and past pending_approval, so rowcount=0 below is the
+        # CAS refusing, not a missing row.
+        assert second_caller.get(AgentRun, run_db_id).status == "approved"
+        rows = second_caller.execute(
+            sqla_update(AgentRun)
+            .where(AgentRun.id == run_db_id, AgentRun.status == "pending_approval")
+            .values(status="approved", approved_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        second_caller.commit()
 
     assert rows == 0, (
         f"Concurrent second approve CAS must return rowcount=0 (status already past "
