@@ -347,7 +347,9 @@ def guest_floor() -> ExecutionEnvironmentSpec:
     SYSMAX-3 (guest half): when ``AINDY_NODUS_MAX_MEMORY_MB`` is set, the floor carries a
     ``resources.memory_bytes`` ceiling that every guest execution inherits and a declared spec
     may only narrow. It is ENFORCED — by nodus's ``max_memory_mb``, an RSS-growth bound polled
-    by the VM — on this path alone; see :data:`GUEST_RESOURCES_ENFORCED`.
+    by the VM and checked again on every exit from guest code (nodus-lang >= 5.18.0; before it,
+    a burst that ended inside one poll interval reported success) — on this path alone; see
+    :data:`GUEST_RESOURCES_ENFORCED`.
     """
     memory = _guest_memory_floor_bytes()
     if memory is None:
@@ -469,7 +471,8 @@ def nodus_runtime_kwargs(spec: ExecutionEnvironmentSpec, *, scratch_root: str) -
     }
     # SYSMAX-3 (guest half) — a declared memory ceiling becomes nodus's `max_memory_mb`: the
     # VM reads the worker's RSS at run start and kills the script once the process has grown
-    # by more than this. It bounds GROWTH over the run (polled), not a single allocation — an
+    # by more than this. It bounds GROWTH over the run (polled, and checked again on every exit
+    # from guest code since nodus-lang 5.18.0), not a single allocation — an
     # OS-level cap is the only thing that does that — and nodus REFUSES the kwarg at
     # construction on a host whose RSS it cannot read, which the worker turns into a refused
     # execution rather than a silently unbounded one.

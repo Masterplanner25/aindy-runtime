@@ -4,6 +4,43 @@
 
 _Nothing yet._
 
+## 2.41.1 — 2026-11-29
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.41.1.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). No ui-kit or aindy-sdk release.
+
+- **Security: the guest memory ceiling now holds when a script ends inside one check interval** (nodus-lang
+  5.17.0 → 5.21.0). If you set `AINDY_NODUS_MAX_MEMORY_MB` or declare `resources.memory_bytes`, a guest that grew
+  past it in a few instructions and then ended used to report `success`; it now fails with `Memory limit exceeded`.
+  With no ceiling set, nothing changes. An OS or container memory limit still bounds a single allocation.
+- **Hot guest functions run as generated Python by default** (same results and limits by nodus's contract;
+  `NODUS_COMPILE_FUNCTIONS=0` turns it off).
+- Dependency batch #1008: no security fix.
+
+### Changed — nodus-lang 5.21.0: the guest memory ceiling holds when a script ends inside one check interval (#1009)
+
+- **Through nodus-lang 5.17.0, a guest could grow past its memory ceiling and still report success** if it did so in few instructions and then ended. nodus sampled resident memory every 256 instructions and nowhere else, so `AINDY_NODUS_MAX_MEMORY_MB` / `resources.memory_bytes` (SYSMAX-3 guest half) missed a burst such as one large string followed by the end of the script (nodus measured 200 MB through a 50 MB ceiling). nodus 5.18.0 (#999) checks once more on every exit from guest code. Pinned by `test_a_burst_past_the_ceiling_that_ends_at_once_is_still_refused` in `tests/unit/test_guest_memory_ceiling.py`: a 96 MB string under a 16 MB ceiling now fails with `Memory limit exceeded`, and on 5.17.0 the same run reports `success`. A single allocation is still served before it is checked; only an OS limit prevents that.
+- **Who was exposed:** only deployments that set a guest memory ceiling (`AINDY_NODUS_MAX_MEMORY_MB`, or a declared `resources.memory_bytes`). With neither set (the default) there is no ceiling to get past. Where one was set, a guest script could grow the worker process past it by allocating in a few instructions and ending at once, and the run reported `success` with the oversized result. An OS or container memory limit, where the deployment set one, still held: the runtime's own guidance since 2.19.0 has been to set both, because the ceiling never stopped a single allocation.
+- **Operators: a guest that bursts past its ceiling now fails where it used to succeed.** Its memory use was always this large; it was not measured. The error still starts with `Memory limit exceeded`; the rest now names the run's growth and the limit you set (it used to quote baseline + limit).
+- **Hot guest functions now run as generated Python by default** (nodus 5.19.0/5.20.0, #976). nodus's contract is the same results, errors, instruction counts and limits as interpreted code, with only speed different; the runtime's guest-bounds and wait/resume tests pass unchanged. `NODUS_COMPILE_FUNCTIONS=0` in the worker's environment turns it off.
+- **`std:strings.repeat` and `join` are linear** (5.18.0, #992/#998), and count a handful of instructions toward the step limit instead of one batch per copy or item. `join` with a non-string separator is still a type error, now naming `str_join`; a map of two or more entries is a type error where it was a missing-key error. `tests/unit/test_nodus_guest_bounds_in_stdlib.py` moved its slow stdlib call to `std:collections.list_sum`, because `repeat` no longer takes long enough for a 100 ms deadline to stop it.
+- **A guest module that calls `run_loop()` now prints a `StagedFlipWarning`** (5.21.0, #1021); at nodus 6.0.0 it is an error. Use `wait(task)`. The runtime's own `.nd` code does not call it.
+- **Embedders:** `register_function` now refuses `__settle` and `str_join` (new builtins). The runtime registers neither.
+- **Not taken: nodus-lang 6.0.0** (released 2026-11-28), which turns seven staged warnings into refusals and removes four surfaces.
+- Bumped at all sites: `pyproject.toml`, `AINDY/requirements.txt`, and both CI install steps. `nodus-mcp` is unchanged (`>=0.1.6`, current).
+
+### Changed — dependency batch of 2026-11-23 (#1008)
+
+- Runtime pins (`pyproject.toml` and `AINDY/requirements.txt`): `pydantic` 2.14.3 → 2.14.4 (fixes
+  the memory problem the previous `jiter` release introduced), `typing-inspection` 0.4.4 → 0.4.5,
+  `tzdata` 2026.5 → 2026.6 (new tz data), `tenacity` 9.1.4 → 9.2.1, `pytest-mock` 3.15.1 → 3.17.0
+  (test only; drops Python 3.9).
+- Platform UI: `react-router-dom` 7.18.5 → 7.18.6, `recharts` 3.10.1 → 3.11.0.
+- Native crate (`memory_bridge_rs`, lockfile only): `uuid` 1.29.2 → 1.29.3, `cc` 1.11.2 → 1.11.3.
+- None is a security fix. No GitHub advisory names any of these packages since 2026-10-01, and
+  there were no open Dependabot alerts at the time of the batch.
+
+
 ## 2.41.0 — 2026-11-23
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.41.0.md`.
