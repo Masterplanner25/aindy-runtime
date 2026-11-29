@@ -11,6 +11,7 @@ import importlib
 import json
 import logging
 import os
+import threading
 import warnings
 from collections import defaultdict
 from contextvars import ContextVar
@@ -1187,6 +1188,16 @@ def _apply_capability_provider_bundle(bundle: CapabilityProviderBundle | dict[st
 #: added to two separate reset dictionaries by hand, and forgetting either leaves a stale `True`
 #: that empties the capability set permanently — the precise failure this change exists to fix.
 _CAPABILITY_BUNDLE_CACHE_ATTR = "_aindy_capability_bundle"
+#: How many load attempts a provider has FINISHED (success or failure), stamped on the provider
+#: like the bundle. A caller that waited on the lock compares it to what it saw before waiting.
+_CAPABILITY_ATTEMPTS_ATTR = "_aindy_capability_attempts"
+
+#: CAPABILITY-PROVIDER-HERD-1 — single-flight for the cold load. Providers are subprocess-isolated,
+#: so before this lock every caller that arrived before the first load finished spawned its own
+#: interpreter (~55 MB each; 25 cold concurrent tool calls were SIGKILLed past 1.5 GB). Held only
+#: on a cache MISS, so a warm process never touches it. A plain lock, not cached state: nothing to
+#: add to the registry-reset paths.
+_capability_provider_load_lock = threading.Lock()
 
 
 def _load_capability_definition_providers() -> None:
@@ -1205,29 +1216,52 @@ def _load_capability_definition_providers() -> None:
 
     Two changes: the result is cached per provider, and a **failure is never cached**, so a
     transient timeout is retried on the next call instead of persisting for the process lifetime.
+
+    **CAPABILITY-PROVIDER-HERD-1.** A miss is single-flight: one caller runs the provider under
+    a lock; callers that were WAITING on it share that attempt's outcome — the cached bundle on
+    success, and on failure they go on without it (fail closed, as the failing caller does)
+    instead of each re-running a slow provider in turn. A call that arrives after the lock is free
+    retries, so a failure is still never cached.
     """
     _ensure_runtime_agent_defaults()
     load_plugins()
     for provider in tuple(_capability_definition_providers):
         bundle = getattr(provider, _CAPABILITY_BUNDLE_CACHE_ATTR, None)
         if bundle is None:
-            try:
-                bundle = provider()
-            except Exception as exc:
-                # ERROR, not WARNING: this leaves the capability set incomplete, which denies
-                # tool execution. A warning is what made it invisible.
-                logger.error(
-                    "Capability definition provider %r failed; capability set is incomplete "
-                    "and tool execution will be refused until it succeeds: %s",
-                    getattr(provider, "__name__", provider),
-                    exc,
-                )
-                continue
-            try:
-                setattr(provider, _CAPABILITY_BUNDLE_CACHE_ATTR, bundle)
-            except (AttributeError, TypeError):
-                pass  # not all callables accept attributes; correctness does not depend on it
+            seen = getattr(provider, _CAPABILITY_ATTEMPTS_ATTR, 0)
+            with _capability_provider_load_lock:
+                bundle = getattr(provider, _CAPABILITY_BUNDLE_CACHE_ATTR, None)
+                if bundle is None:
+                    if getattr(provider, _CAPABILITY_ATTEMPTS_ATTR, 0) != seen:
+                        # Another caller's attempt finished while this one waited, and it
+                        # failed (no bundle). Share that outcome; do not queue a second run.
+                        continue
+                    try:
+                        bundle = provider()
+                    except Exception as exc:
+                        _stamp_capability_attempt(provider)
+                        # ERROR, not WARNING: this leaves the capability set incomplete, which
+                        # denies tool execution. A warning is what made it invisible.
+                        logger.error(
+                            "Capability definition provider %r failed; capability set is incomplete "
+                            "and tool execution will be refused until it succeeds: %s",
+                            getattr(provider, "__name__", provider),
+                            exc,
+                        )
+                        continue
+                    try:
+                        setattr(provider, _CAPABILITY_BUNDLE_CACHE_ATTR, bundle)
+                    except (AttributeError, TypeError):
+                        pass  # not all callables accept attributes; correctness does not depend on it
+                    _stamp_capability_attempt(provider)
         _apply_capability_provider_bundle(bundle)
+
+
+def _stamp_capability_attempt(provider) -> None:
+    try:
+        setattr(provider, _CAPABILITY_ATTEMPTS_ATTR, getattr(provider, _CAPABILITY_ATTEMPTS_ATTR, 0) + 1)
+    except (AttributeError, TypeError):
+        pass  # without the stamp a waiter retries instead of sharing a failure: slower, not wrong
 
 
 def _ensure_runtime_agent_defaults() -> None:
