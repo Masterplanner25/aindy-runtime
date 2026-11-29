@@ -247,7 +247,7 @@ A soak assertion must not be stricter than the contract.
 
 ### Open — P2 and below
 
-- **IDEM-13** — tool-seam strict (`AINDY_TOOL_IDEMPOTENCY_STRICT`) BUILT, default OFF. Flip waits on the Claw soak (app server, from 2026-11-29). Its blocker IDEM-15 is CLOSED (#1017, DEC-140; unreleased). Same soak filed CAPABILITY-PROVIDER-HERD-1, AUTH-SIGNAL-THREAD-1.
+- **IDEM-13** — tool-seam strict (`AINDY_TOOL_IDEMPOTENCY_STRICT`) BUILT, default OFF. Flip waits on the Claw soak (app server, from 2026-11-29). Its blocker IDEM-15 is CLOSED (#1017, DEC-140). The same soak found and closed CAPABILITY-PROVIDER-HERD-1 (#1019), AUTH-SIGNAL-THREAD-1 (#1020). All three unreleased.
 - **SANDBOX-EVIDENCE-2** — the strong runner attests `mount_mode`/`network_policy` by reading its own argv; real evidence is the live `/proc` probe, deployment-time. `strong-sandbox-certified` is a deployment claim.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
 - **EFFECT-MANIFEST-1** — *(Aider)* record-only: know the effect set before executing.
