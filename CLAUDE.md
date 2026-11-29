@@ -217,7 +217,7 @@ the run date (`gh run list --workflow=… --branch …`) before citing it; it al
 
 ## Registry conventions (`TECH_DEBT.md`)
 
-Numbers are sequential per prefix and never reused (next: **FR-71**, **IDEM-15**). Closing an entry:
+Numbers are sequential per prefix and never reused (next: **FR-71**, **IDEM-16**). Closing an entry:
 `Status: CLOSED (YYYY-MM-DD)` + what shipped and what remains. **Write findings in `TECH_DEBT.md`,
 not here** — the registry below is one line per item, enforced by
 `tests/unit/test_debt_registry_accuracy.py` (UTF-8 byte cap per entry; a closed entry may not sit
@@ -247,7 +247,7 @@ A soak assertion must not be stricter than the contract.
 
 ### Open — P2 and below
 
-- **IDEM-13** — the TOOL seam's `EXACTLY_ONCE` had no strict mode: FR-27's lock was wired into `syscall_dispatcher` ONLY, so under contention EVERY concurrent caller ran (5 concurrent sends → 5 real messages; 8-way → 8 runs). ★ BUILT 2026-09-23: `AINDY_TOOL_IDEMPOTENCY_STRICT` (wait 60s) → 1 run / 7 replays / 0 degraded. Default OFF; open for the FLIP only.
+- **IDEM-13 / IDEM-15** — tool-seam strict (`AINDY_TOOL_IDEMPOTENCY_STRICT`) BUILT, default OFF. Flip waits on a real consumer (Claw on the app server, soak from 2026-11-29) AND IDEM-15: the lock shares the pool, so strict degrades past ~16–25 concurrent calls. Same soak filed CAPABILITY-PROVIDER-HERD-1, AUTH-SIGNAL-THREAD-1.
 - **SANDBOX-EVIDENCE-2** — the strong runner attests `mount_mode`/`network_policy` by reading its own argv; real evidence is the live `/proc` probe, deployment-time. `strong-sandbox-certified` is a deployment claim.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
 - **EFFECT-MANIFEST-1** — *(Aider)* record-only: know the effect set before executing.
