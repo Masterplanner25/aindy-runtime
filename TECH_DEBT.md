@@ -10769,6 +10769,8 @@ the syscall path — re-read why before reusing it); and in every case count a l
 
 ## CAPABILITY-PROVIDER-HERD-1 — the capability bundle's first load has no lock: N cold concurrent tool calls spawn N subprocesses 🟠 resource (consumer-found 2026-11-29)
 
+**Status: CLOSED (2026-11-29, #1019).** The miss is single-flight: one caller runs the provider under `_capability_provider_load_lock`; callers that waited share that attempt's outcome — the bundle on success, and on FAILURE they go on without it (fail closed) instead of re-running a slow provider in turn; a call after the lock is free retries (a failure is still never cached). Measured on the real consumer's image, 25 cold concurrent callers: released 2.42.0 → **25 provider subprocesses, 1.83 GB peak, 11.4 s**; fixed → **1, 93 MB, 2.2 s**, all 25 callers with capabilities. Tests in `test_capability_provider_cache.py` hold the provider's attempt open until every caller has entered the load path (timing-free); dropping the lock or the failure-sharing each fails one. Warm processes never touch the lock.
+
 **Status: OPEN — P2.** `_load_capability_definition_providers` (`platform_layer/registry.py`)
 caches each provider's bundle on the provider object after its first success
 (`CAPABILITY-PROVIDER-TIMEOUT-1`) — with no lock around the miss. The runtime's own provider
