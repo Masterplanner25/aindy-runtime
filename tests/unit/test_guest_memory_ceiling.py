@@ -173,3 +173,35 @@ def test_an_unmeterable_host_runs_normally_when_nothing_is_declared(monkeypatch)
     monkeypatch.setattr(nodus_memory, "memory_metering_available", lambda: False)
     result = _run(_SMALL)
     assert result["status"] == "success", result.get("error")
+
+
+# ── nodus-lang 5.18.0 #999: the ceiling is checked on the way out ───────────
+#
+# nodus polled RSS every 256 instructions and nowhere else, so a script that grew past the
+# ceiling in FEW instructions and then ended was never checked: it returned success with the
+# oversized value (nodus measured 200 MB through a 50 MB ceiling). 5.18.0 checks once more
+# when `execute` returns. `_BURST` is a handful of instructions, all inside one poll interval;
+# under nodus-lang 5.17.0 this test fails with `status == "success"` and `n` set.
+_BURST = """
+let x = "a" * 96000000i
+set_state("n", len(x))
+"""
+
+
+def test_a_burst_past_the_ceiling_that_ends_at_once_is_still_refused(monkeypatch):
+    monkeypatch.setenv(GUEST_MAX_MEMORY_MB_ENV, "16")
+    result = _run(_BURST)
+
+    assert result["status"] == "failure", result
+    assert "Memory limit exceeded" in str(result["error"])
+    # `n` may be in the failure payload's `output_state`: the exit check runs after the
+    # script's last statement, so a write made before it is visible. That is any failed
+    # run's shape; what 5.18.0 fixes is the run reporting SUCCESS.
+
+
+def test_control_the_same_burst_completes_with_no_ceiling(monkeypatch):
+    """Liveness: the burst script itself runs; the refusal above is the ceiling."""
+    monkeypatch.delenv(GUEST_MAX_MEMORY_MB_ENV, raising=False)
+    result = _run(_BURST)
+    assert result["status"] == "success", result.get("error")
+    assert result["output_state"]["n"] == 96000000
