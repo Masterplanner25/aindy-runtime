@@ -2247,7 +2247,9 @@ syscall declares EXACTLY_ONCE yet. **Follow-ups (not IDEM-10-blocking):** adopt 
 chosen syscalls (e.g. memory.write); populate `execution_id` on the writer (EU-by-source lookup,
 compensation-ledger link); optionally relax `_is_uuid` for `run_<uuid>` coverage.
 
-**Status:** Open — verified 2026-07-09 (during ECOGAP-1 Phase 3a scoping). High:
+**Status: CLOSED (2026-07-11) at the mechanism level** — tool path MEB-0, syscall path MEB-1b (see the paragraph above). *(Header corrected 2026-11-29; it still read "Open".)*
+
+**Was:** Open — verified 2026-07-09 (during ECOGAP-1 Phase 3a scoping). High:
 the documented, unit-tested "EXACTLY_ONCE" idempotency contract has **never deduplicated a
 single syscall in a real run**, and the side-effecting agent tool calls never reach the gate.
 
@@ -6885,7 +6887,9 @@ blocker when this was filed.
 
 ## DOCS-COVERAGE-CLAIM-1 — docs claimed test suites that never existed
 
-**Status:** Corrected in the docs 2026-08-13; **the coverage gap it exposed is open.**
+**Status: CLOSED (2026-08-14)** — the docs were corrected 2026-08-13 and all four areas got suites 2026-08-14 (the ★ COVERAGE HALF CLOSED note below). *(Header corrected 2026-11-29; it still said the gap was open.)*
+
+**Was:** Corrected in the docs 2026-08-13; the coverage gap it exposed is open.
 
 **Finding.** Six documents cited **eight** test files by path, several with precise counts
 (*"61 tests (Groups A–K)"*, *"26 tests"*, *"64 versioning/ABI tests (Groups A–J)"*). Checked
@@ -8013,7 +8017,9 @@ caller-constructible list, `_infer_dispatch_capability` still derives a grant fr
 name, and the `if not user_id:` paths still skip the boundary rather than deny.
 
 
-**Status: OPEN — P1.** Filed 2026-08-15 from the substrate-boundary audit (F-2), verified.
+**Status: CLOSED (2026-08-19) — clamp on by default; the record is the `AUTHORITY-VALUE-1 — CLOSED` section above.** *(Header corrected 2026-11-29.)*
+
+**Was:** OPEN — P1. Filed 2026-08-15 from the substrate-boundary audit (F-2), verified.
 
 **Not a vulnerability, and should not be reported as one.** Every entry point has its own
 authorisation — HTTP auth and tenant isolation for routes, an explicit allowlist for MCP,
@@ -8254,7 +8260,9 @@ or wrap a tool. The cost is friction, not correctness. Revisit when a deployment
 
 ## ISOLATION-DOC-STATUS-1 — `ISOLATION_MODEL_PLAN.md` contradicts itself about its own status
 
-**Status: OPEN — trivial, doc-only.** Filed 2026-08-15, verified.
+**Status: CLOSED (2026-08-16, #458)** — the status line now reads **Implemented** with a correction note; the file has since moved to `docs/archive/ISOLATION_MODEL_PLAN.md` (#643). *(Closed in this registry 2026-11-29.)*
+
+**Was:** OPEN — trivial, doc-only. Filed 2026-08-15, verified.
 
 `ISOLATION_MODEL_PLAN.md` (repository **root**, not `docs/runtime/`) declares at line 6:
 
@@ -10988,7 +10996,9 @@ reversal depend on an environment variable, which is the shape `IDEM-10` already
 
 **★ 2026-09-11 — the contention number is sharper than this entry says: `FR-27` measured N−1 of N (2/4/8/16 barrier-released callers → the handler ran 2/4/8/16 times). "Ran twice" was a timing artefact of our unsynchronised callers, not a bound. See `FR-27`.**
 
-**Status: OPEN — P0, audit half DONE (2026-08-15).** Filed 2026-08-15 from the Hermes
+**Status: CLOSED (2026-08-19)** — `AINDY_SYSCALL_IDEMPOTENCY` defaults on (since 2.5.0). Not exactly-once under contention: the strict half is `FR-27` (the advisory lock). *(Header corrected 2026-11-29.)*
+
+**Was:** OPEN — P0, audit half DONE (2026-08-15). Filed 2026-08-15 from the Hermes
 architectural map (G2), verified. Numbered `IDEM-11` per the registry's own rule rather than
 given a new prefix — this is the idempotency programme, continued.
 
@@ -13180,7 +13190,9 @@ audit trail appears to prove and what was actually enforced.
 
 ## ROUTE-EFFECT-BYPASS-1 — four memory routes reach effects without the dispatcher
 
-**Status: OPEN — P1. A+B DONE (#460), C DONE (#461); D remains.** Scoped 2026-08-16 against
+**Status: CLOSED (2026-08-16)** — A+B (#460) and C (#461) shipped; D (scope enforcement on the router) landed as `HTTP-SCOPE-GAP-1` D (#462). `POST /nodes/search` still calls the DAO directly, pinned by `test_memory_link_syscall.py::test_only_the_search_route_still_bypasses`. *(Header corrected 2026-11-29.)*
+
+**Was:** OPEN — P1. A+B DONE (#460), C DONE (#461); D remains. Scoped 2026-08-16 against
 `main`, split out of `HTTP-SCOPE-GAP-1` because
 the fix is different work: that entry is about *scope checks not reaching routes*; this is about
 *routes not reaching the chokepoint at all*. A scope decorator on a route that skips the
