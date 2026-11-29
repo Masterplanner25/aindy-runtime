@@ -1,7 +1,7 @@
 ---
 title: "Sandbox Escape Audit Log"
 api_version: "1.0"
-last_verified: "2026-11-23"
+last_verified: "2026-11-29"
 schema_version: "2026-06-04"
 status: current
 owner: "platform-team"
@@ -1742,6 +1742,47 @@ inside it:**
   Request-side transaction discipline, nothing the sandbox sees.
 
 **Schema:** none. No dependency pin moved. Boot Smoke installed the published wheel on attempt 1.
+
+---
+
+## Entry 067 — 2026-11-29
+
+**Trigger:** `v2.41.1` release tag (`sandbox-escape-linux.yml`, run `46221487530`).
+**Commit:** `3a92463` (release PR #1010's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1`, **the same as Entries 061 to 066**.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 7.19s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `46221487530`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.41.0..v2.41.1` over
+`sandbox_runner.py`, `sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/` and `publish.yml` is empty.
+
+**Near the boundary, recorded so nobody reads it as inside.** The security fix in this release is to the Nodus guest
+VM, which runs in the worker process, not in the certified container sandbox:
+- #1009 moves `nodus-lang` 5.17.0 → 5.21.0. Through 5.17.0 the guest memory ceiling (`AINDY_NODUS_MAX_MEMORY_MB` /
+  `resources.memory_bytes`, SYSMAX-3 guest half) was sampled every 256 instructions and nowhere else, so a guest that
+  grew past it in a few instructions and then ended reported `success`. 5.18.0 checks once more on every exit from
+  guest code. Only deployments that set a ceiling were exposed; an OS or container limit still bounded them. Pinned by
+  `test_a_burst_past_the_ceiling_that_ends_at_once_is_still_refused` (`tests/unit/test_guest_memory_ceiling.py`),
+  mutation-checked against 5.17.0. `test_nodus_guest_bounds_in_stdlib.py` moved its slow call to
+  `std:collections.list_sum` and still fails on 5.16.0.
+- Also in that span: hot guest functions run as generated Python by default (nodus's contract: same results, errors,
+  instruction counts and limits). The guest's confinement arguments (`allowed_paths`, subprocess, network, env) are
+  passed exactly as before.
+- #1008 is a dependency batch with no security fix.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. It passed on `3a92463` before the tag, along with Runtime CI, Boot Smoke
+(PostgreSQL) and the auth CVE audit, each on attempt 1. No Dependabot alert was open on the day of the tag.
+
+**Publish (run `46221487480`):**
+- The owner approved the `production` environment gate.
+- The wheel read back from PyPI (sha256 `aebe3bb8a945cdf1…`) carries `Version: 2.41.1`, `Requires-Dist:
+  nodus-lang==5.21.0`, `pydantic==2.14.4`, `AINDY/nodus/stdlib/memory.nd`, no `.nodus/` entry, and the updated
+  ceiling comments in `execution_environment.py`.
+- Boot Smoke on the published wheel installed on **attempt 1**.
+- The GitHub release is non-draft (03:52Z on 2026-11-29).
 
 ---
 
