@@ -10598,6 +10598,8 @@ event itself is fine to keep; the defect is that it should never have been writt
 
 ## FR-27 — the idempotency gate degrades every concurrent duplicate; measured N−1 of N
 
+**Status: DEFAULT ON 2026-11-29 (DEC-141; unreleased until the next tag).** The app ran it on from 2026-09-30 (readout passed 10-07); the flip waited on `IDEM-15` (#1017, DEC-140). `AINDY_SYSCALL_IDEMPOTENCY_STRICT=0` opts out; the tool seam (`IDEM-13`) is still off.
+
 **Status: SHIPPED 2026-09-12 (#627), default-off behind `AINDY_SYSCALL_IDEMPOTENCY_STRICT`.** §10 approved the same day: session-lock + explicit-unlock; wait default **300s** (the handler ceiling); across-crash exactly-once **OUT of scope**. Design + measured prototype: `docs/design/FR27_ADVISORY_LOCK_DESIGN.md`; contract: `IDEMPOTENCY_CONTRACT.md` → *Strict at-most-once under contention*. Shipped as approved: session-scoped `pg_advisory_lock` on a DEDICATED connection held across reserve→handler→complete; the 7 gate close-sites each release it (parity with the existing `_gate_db`-close discipline — idempotent release, connection-close drops the lock even if unlock fails). Live-PG soak: handler_ran==1 across 2/4/8/16, winner-fail = one reclaim+retry; mutation-tested (never-acquire and release-before-handler both caught 5 failures). SQLite → `unsupported`, unchanged. **Residual (deliberate): across-process-crash exactly-once (§4.3) unbuilt — a `pending` row whose lock dropped on disconnect still degrades until the stale threshold.** Filed 🔴 correctness (their `IDEMPOTENCY-CONTENTION-UNVERIFIED-1`, measured).
 
 **The measurement, on 2.11.0 + PostgreSQL, `sys.v1.event.emit` (`EXACTLY_ONCE`), one scope, one

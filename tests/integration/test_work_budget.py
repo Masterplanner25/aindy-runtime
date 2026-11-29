@@ -212,7 +212,11 @@ def _dispatch_counted(engine, name: str, eu_id: str, payload: dict) -> int:
     with patch.object(D, "_get_rm", lambda: _OkRm()), count_work(engine) as work:
         envelope = dispatcher.dispatch(name, payload, ctx)
     assert envelope.get("status") == "success", envelope
+    _last_work[:] = [work]
     return work.queries
+
+
+_last_work: list = []
 
 
 def test_the_gate_overhead_per_effect_is_recorded(engine, monkeypatch):
@@ -220,6 +224,8 @@ def test_the_gate_overhead_per_effect_is_recorded(engine, monkeypatch):
     name, runs = _register_probe()
     eu = str(uuid.uuid4())
 
+    # The base gate's cost; the strict lock (default ON, DEC-141) is measured on its own below.
+    monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", "0")
     monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY", "false")
     off = _dispatch_counted(engine, name, eu, {"n": "off"})
     monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY", "true")
@@ -233,6 +239,32 @@ def test_the_gate_overhead_per_effect_is_recorded(engine, monkeypatch):
     assert on - off <= GATE_OVERHEAD_BUDGET, (on - off, GATE_OVERHEAD_BUDGET)
     assert on <= EFFECT_QUERY_BUDGET, (on, EFFECT_QUERY_BUDGET)
     assert replay <= REPLAY_QUERY_BUDGET, (replay, REPLAY_QUERY_BUDGET)
+
+
+def test_the_strict_lock_costs_two_statements_per_effect(engine, monkeypatch):
+    """DEC-141 made the strict lock the default, so a default EXACTLY_ONCE dispatch on Postgres also
+    takes and releases an advisory lock: `pg_try_advisory_lock` and `pg_advisory_unlock`, on a
+    connection of their own (DEC-140), for a fresh effect and for a replay alike."""
+    name, runs = _register_probe()
+    eu = str(uuid.uuid4())
+    monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY", "true")
+
+    monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", "0")
+    base = _dispatch_counted(engine, name, eu, {"n": "base"})
+    base_replay = _dispatch_counted(engine, name, eu, {"n": "base"})
+    assert _last_work[0].matching("advisory") == [], "control: strict off takes no lock"
+
+    monkeypatch.delenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", raising=False)  # the default
+    strict = _dispatch_counted(engine, name, eu, {"n": "strict"})
+    locks = _last_work[0].matching("advisory")
+    strict_replay = _dispatch_counted(engine, name, eu, {"n": "strict"})
+    print(f"[work-budget] EXACTLY_ONCE strict: {strict} queries (base {base}); "
+          f"replay {strict_replay} (base {base_replay})")
+
+    assert len(runs) == 2, "control: each replay must not re-run the handler"
+    assert len(locks) == STRICT_LOCK_BUDGET, f"the default did not take the strict lock: {locks}"
+    assert strict - base == STRICT_LOCK_BUDGET, (strict, base)
+    assert strict_replay - base_replay == STRICT_LOCK_BUDGET, (strict_replay, base_replay)
 
 
 def test_per_effect_work_does_not_grow_as_the_ledger_fills(engine, monkeypatch):
@@ -264,6 +296,9 @@ RECALL_TAG_QUERY_BUDGET = 3
 GATE_OVERHEAD_BUDGET = 5
 EFFECT_QUERY_BUDGET = 6
 REPLAY_QUERY_BUDGET = 1
+# The strict lock (default ON, DEC-141) adds two statements on its own connection to an effect and
+# to a replay: `pg_try_advisory_lock` and `pg_advisory_unlock`.
+STRICT_LOCK_BUDGET = 2
 
 
 # ── 4. per turn: what one agent step costs, on both backends ────────────────────────────────

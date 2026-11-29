@@ -2545,3 +2545,18 @@ The original shape held one connection per waiter for the whole wait (up to 300 
 
 **Related Docs**
 - `TECH_DEBT.md` `IDEM-15`, `IDEM-13`; `docs/runtime/IDEMPOTENCY_CONTRACT.md` → *Strict at-most-once under contention*; `docs/upgrades/SOAK_REGISTER.md` rows 2 and 9
+
+### DEC-141
+**Status:** `accepted` (2026-11-29 — `FR-27`, soak register row 2; the owner: "go ahead with the syscall strict flip")
+
+**Decision — `AINDY_SYSCALL_IDEMPOTENCY_STRICT` defaults ON. Unset, empty or any value other than `0`/`false`/`no`/`off` takes the strict lock on an engaged `EXACTLY_ONCE` (or durable-run) syscall on PostgreSQL; an explicit falsy value restores the base gate. Nothing else moves: the wait stays `AINDY_SYSCALL_IDEMPOTENCY_STRICT_WAIT_SECONDS` (default 300 s), SQLite still reports `unsupported` and behaves as before, `AT_MOST_ONCE` still forces the lock whatever the flag, and the tool seam keeps its own flag (`AINDY_TOOL_IDEMPOTENCY_STRICT`, `IDEM-13`, still default OFF).**
+
+**Why**
+Row 2's flip condition was a refused duplicate on a real stack, and it was met: the app ran strict from 2026-09-30, and its 2026-10-07 readout showed 8-way bursts of an `EXACTLY_ONCE` syscall at one run per burst (`replayed` 35, against 8 runs and `degraded` 35 with strict off) and 7 days of live traffic with every ledger row `success` and no `degraded*`. The flip was held for one reason, `IDEM-15`: a waiting loser held a pool connection, so past the pool's capacity strict mode starved itself and degraded. #1017 (DEC-140) fixed that, and 32, 40 and 60 concurrent syscall callers then ran once per key in under a second on the default pool. With the default off, `EXACTLY_ONCE` means "once unless two callers race", which is not what the name promises.
+
+**Cost, stated:** a contending loser now WAITS for the winner (up to the 300 s ceiling) where it used to run at once; a default EXACTLY_ONCE dispatch on PostgreSQL issues two more statements (`pg_try_advisory_lock`, `pg_advisory_unlock`) on a short-lived connection of its own, recorded in `tests/integration/test_work_budget.py`.
+
+**Declined:** flipping the tool seam in the same change (`IDEM-13` waits on its own consumer soak, Claw, to about 2026-12-06; the two flags were split for exactly this). Lowering the 300 s wait as part of the flip (a handler slower than the wait degrades, counted `degraded_lock_timeout`; a deployment with a known slow handler should tune it, and nothing measured says the ceiling is wrong). Removing the flag (the opt-out is the escape hatch if the wait shows up in someone's latency).
+
+**Related Docs**
+- `TECH_DEBT.md` `FR-27`, `IDEM-11`, `IDEM-15`; `docs/runtime/IDEMPOTENCY_CONTRACT.md` → *Strict at-most-once under contention*; `docs/upgrades/SOAK_REGISTER.md` row 2; DEC-140
