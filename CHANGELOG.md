@@ -4,6 +4,34 @@
 
 _Nothing yet._
 
+## 2.42.0 — 2026-11-29
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.42.0.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). No ui-kit or aindy-sdk release.
+
+- **nodus-lang 5.21.0 → 6.0.1 (a nodus major).** Guest behaviours that warned through 5.x now fail: unknown type
+  names, unordered workflow steps that lose a `state` update, `worker:` with no dispatcher, and `run_loop()` from an
+  imported module. Records now compare by value, and `.tl` files are gone. **A `.nd` script you wrote can now
+  fail where it used to warn**; the entry below lists each case and its fix. Check a script with `nodus check <file>`.
+- **No store migration.** The worker declares the SQLite workflow store explicitly, so old JSON run records under
+  `NODUS_RUN_STATE_ROOT` are left alone.
+
+### Changed — nodus-lang 6.0.1: seven guest behaviours that warned through 5.x are now refused (#1013)
+
+- **Guest script authors, read this before upgrading.** nodus 6.0.0 turns seven staged warnings into errors and removes four old surfaces; 6.0.1 fixes what was found after it. The runtime's own guest code (the agent-plan compiler's output, `memory.nd`) uses none of them, and every guest, wait/resume, agent and MCP test passes unchanged. A `.nd` script you wrote yourself can now fail where it used to warn:
+  - **An unknown type name in an annotation is a syntax error** (#609): `fn f(a: itn)` used to mean `any`; it now fails to parse, naming the near miss.
+  - **Two unordered workflow steps that write the same `state` cell and lose an update fail the run** (#547) with `kind: "workflow_error"`. Order the steps with `after`, or declare the cell `with { merge: "sum" }` / `"append"`, or `merge: "any"` for deliberate last-write-wins.
+  - **A `worker:` declaration with no registered dispatcher fails the workflow** before any step runs (#798). The runtime registers none, so remove the declaration.
+  - **`run_loop()` called from an imported module fails** (#1021); use `wait(task)`. It was a warning in 5.21.0.
+  - **Records compare by value** (#545): `record {x: 1i} == record {x: 1i}` is now `true`.
+  - **Removed:** `.tl` source files (rename to `.nd`), the `language` launchers, `nodus.tooling.tiny_vm_lang_functions` and `NodusRuntime._last_vm`.
+  - A workflow error's message now starts `Workflow error at …` (was `Workflow_error error at …`). `error["kind"]` is unchanged.
+- **Operators: nothing to migrate.** nodus 6 made SQLite its default workflow store and refuses to open it beside JSON run records it cannot see (#797). The worker has declared `NODUS_WORKFLOW_STORE_BACKEND=sqlite` since 2.11.0 (#611), and an explicit `sqlite` keeps its old meaning, so a run-state root that still holds JSON records from before 2.11.0 is left alone. The host reads none of those records. Pinned by `test_a_stranded_json_store_does_not_stop_a_declared_sqlite_guest` (`tests/unit/test_guest_state_declaration.py`), with a control showing that the same store refuses an undeclared guest on nodus 6.
+- **Not affected:** #917 (a resumed nodus run refuses to repeat a top-level effect) applies to nodus's own durable resume, which the runtime does not use; its waits and crash continuation re-run the script from the top.
+- **What a green check means changed for the test suite:** `tests/conftest.py` now gives every test session its own empty `NODUS_RUN_STATE_ROOT`. Tests that ran guest workflows in-process wrote nodus run records into the checkout's own `.nodus/`; on a dev machine with thousands of them, nodus 6 refused every in-process workflow test while a fresh CI checkout passed. An explicit `NODUS_RUN_STATE_ROOT` still wins.
+- Bumped at all sites: `pyproject.toml`, `AINDY/requirements.txt`, and both CI install steps. `nodus-mcp` is unchanged (`>=0.1.6`, which requires `nodus-lang>=4.0.0`, uncapped); the MCP tests pass against nodus 6.0.1.
+
+
 ## 2.41.1 — 2026-11-29
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.41.1.md`.
