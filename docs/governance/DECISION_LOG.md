@@ -2532,7 +2532,7 @@ nodus writes its bytecode cache and `deps.json` under `project_root/.nodus/` on 
 ---
 
 ### DEC-140
-**Status:** `provisional` (2026-11-29 — `IDEM-15`; the owner: "start on Idem-15 and make sure to measure the syscall path". The shape below is the agent's choice; it becomes `accepted` when the owner merges it)
+**Status:** `accepted` (2026-11-29 — `IDEM-15`; the owner: "start on Idem-15 and make sure to measure the syscall path"; the shape was the agent's, accepted by the owner merging #1017 the same day)
 
 **Decision — A strict-mode lock WAITER holds no database connection between attempts. `acquire_effect_lock` checks a connection out for one `pg_try_advisory_lock`, returns it before sleeping if the lock is not granted, and backs off from 20 ms to 250 ms; only the caller that gets the lock keeps a connection. On the tool seam, a lock that cannot be taken at all is counted once as `degraded_gate_error` and the call runs without the ledger, exactly as the syscall dispatcher already does. The lock stays on the SAME engine and pool; no second engine.**
 
