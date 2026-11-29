@@ -1,14 +1,14 @@
 ---
 title: "Soak Register — flags waiting on evidence from the app's stack"
 api_version: "1.0"
-last_verified: "2026-11-04"
+last_verified: "2026-11-29"
 status: current
 owner: "platform-team"
 ---
 
 # Soak register — flags waiting on evidence from the app's stack
 
-**Why this file exists.** Eight `TECH_DEBT.md` entries end in *"soak, then flip"*. Every one of
+**Why this file exists.** Nine `TECH_DEBT.md` entries end in *"soak, then flip"*. Every one of
 them is finished code behind a default-off flag, and every one has been "waiting on soak" for
 weeks without a definition of what a soak IS: which flag, on what, for how long, watching what,
 and what result flips the default. `SUBSTRATE-WITNESS-1` records the cost — the flag backlog is
@@ -47,7 +47,7 @@ runtime flips a default in the release after the evidence lands, and the row mov
 | Failure looks like | recall returning stale rows the caller had just written and not committed (the entry's one behaviour change: uncommitted writes are no longer visible to recall) |
 | Flips | the default in the next runtime release after 7 days / 200 runs with both signals |
 
-### 2. `AINDY_SYSCALL_IDEMPOTENCY_STRICT=1` — `FR-27` (the strict half of `IDEM-11`) — **status: never on anywhere**
+### 2. `AINDY_SYSCALL_IDEMPOTENCY_STRICT=1` — `FR-27` (the strict half of `IDEM-11`) — **status: on in the app since 2026-09-30; its readout passed 2026-10-07; not flipped**
 
 | | |
 |---|---|
@@ -57,6 +57,7 @@ runtime flips a default in the release after the evidence lands, and the row mov
 | Failure looks like | a request stuck for 300 s (the lock ceiling) — the trace shows the syscall waiting; file it with the two `action_id`s |
 | Flips | default on in the next release after the presence signal shows a refused duplicate |
 | ★ CORRECTION (2026-09-23) — Claw canNOT exercise this row | measured: Claw's effects go through `execute_tool` → the TOOL gate, and this flag is read in `syscall_dispatcher` only. The tool path has no strict mode at all (`IDEM-13`), so no amount of Claw traffic moves this row. Its real traffic DOES exercise the tool gate: 10 sequential retries replayed with nothing sent; 5 concurrent sends of one key delivered 5 messages (`degraded` ×5). This row still needs a SYSCALL consumer |
+| ★ RECORDED LATE (2026-11-29) — the app's readout | on since 2026-09-30T15:39Z; the app declared the row complete on 2026-10-07 (its `RUNTIME_2_24_0_UPGRADE.md` §9.3): its probe ran 8-way bursts of an `EXACTLY_ONCE` syscall — strict off 8 runs per burst, `degraded` 35; strict on **1 run per burst, `replayed` 35**; 109 ledger rows in the window, all `success`, no `degraded*` in 7 days of live traffic. This file never recorded it. **Not flipped:** `IDEM-15` (found 2026-11-29 on the tool path, same `acquire_effect_lock`) says strict degrades once concurrency exhausts the pool, and the app's bursts stayed at 8. Measure this path above the pool size before the default moves |
 | ★ If Claw is the traffic | only a NON-WebChat channel reaches the effect seam — WebChat streams and bypasses `deliver()` entirely (measured 2026-09-22, 0 ledger rows from 4 live turns; `SUBSTRATE-WITNESS-1`). And a live Claw's `/metrics` is nodus-observability's registry, not the runtime's, so `aindy_effect_gate_outcomes_total` cannot be read from outside the process: read the `effect_records` rows (durable, survives a restart) or expose the runtime registry first |
 
 ### 3. `AINDY_DELEGATION_PRIVATE_MEMORY=1` — `RTR-4` — **status: never on anywhere**
@@ -127,6 +128,18 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | Failure looks like | a failed check on a useful run, where the memory it wrote was still worth keeping. Report it as an FR: that is the case against ever flipping this |
 | Flips | never automatically. The flag goes on for a window only after the reports read clean, and the default changes only by a new owner decision, because a wrong delete cannot be undone |
 
+### 9. `AINDY_TOOL_IDEMPOTENCY_STRICT=1` — `IDEM-13` (strict on the TOOL seam) — **status: on in Claw (app server) since 2026-11-29; blocked on `IDEM-15`**
+
+| | |
+|---|---|
+| What it changes | `EXACTLY_ONCE` tools called through `execute_tool` under contention wait on the advisory lock (default 60 s) and replay the winner, instead of every concurrent caller running the tool. Engages only where the tool gate does (`AINDY_TOOL_IDEMPOTENCY=1`, a durable run, or `AT_MOST_ONCE`) |
+| Consumer | **Claw** — `claw.channel.send` delivers real Telegram messages; `[aindy] effects_strict = true` sets the flag with a 90 s wait (past Claw's 60 s send timeout). The app declares no `EXACTLY_ONCE` tool and cannot exercise this row |
+| Presence signal | infinityclaw `scripts/effects_contention_probe.py`: K keys × C concurrent sends through the real seam. **2026-11-29, live Telegram 3×3: strict off 9 messages, strict on 3** (`replayed` 6); stub 9/10/16 concurrent: one per key |
+| Absence signal | 7 days of real use with the gateway on: read `effect_records` in `claw_witness` (no row left `pending`; `success` growing) and `aindy_effect_gate_outcomes_total` at Claw's `/metrics/aindy` (no `degraded*`). Counters reset on a restart — read before every recreate |
+| Failure looks like | a message delivered twice in one turn; a `pending` row that outlives the send; `degraded` with no visible contention |
+| ★ Found on day 0 | **stub 5×5 (25 concurrent): strict on delivered 21, not 5** — the lock connection comes from the same pool (`IDEM-15`). Ordinary use stays far below that, so the soak can run, but the default cannot move until `IDEM-15` is fixed and a CI test runs above the pool size |
+| Flips | not before `IDEM-15` is fixed AND the absence window reads clean; a new owner decision either way |
+
 ---
 
 ## Status table (the runtime keeps this current)
@@ -134,7 +147,7 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | # | Flag | Entry | On your stack since | Evidence received | Default flipped in |
 |---|---|---|---|---|---|
 | 1 | `AINDY_MEMORY_RECALL_OWN_SESSION` | `DB-NODUS-BUDGET-1` | app, on since 2026-09-23 | counter window 10-02→10-09 (split across one recreate): 0 at every `stage`, 405 recalls, no pool exhaustion; no agent ran in it | 2.30.0 (DEC-106) |
-| 2 | `AINDY_SYSCALL_IDEMPOTENCY_STRICT` | `FR-27` / `IDEM-11` | — | — | — |
+| 2 | `AINDY_SYSCALL_IDEMPOTENCY_STRICT` | `FR-27` / `IDEM-11` | app, on since 2026-09-30 | readout 2026-10-07: 8-way probe 1 run/burst, `replayed` 35; 7 days, 0 `degraded*` (recorded 2026-11-29) | — (`IDEM-15` first) |
 | 3 | `AINDY_DELEGATION_PRIVATE_MEMORY` | `RTR-4` | — | — | — |
 | 4 | `AINDY_DURABLE_CONTINUATION` (+`_ALL`) | `DUR-1..4` | — | — | — |
 | 5a | `AINDY_PLANNER_MEMORY_INJECTION` | `INFINITY-RUNTIME-1` | — | — | — |
@@ -142,3 +155,4 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | 5c | `AINDY_NEXT_ACTION_ACTING` | `INFINITY-RUNTIME-1` | — | — | — |
 | 6 | `AINDY_FLOW_FAN_OUT` | `FLOW-PARALLEL-1` | — | runtime soak (DEC-097) | ON 2026-10-04 |
 | 8 | `AINDY_VERIFY_FAILED_AUTO_UNDO` | `UNDO-COMPENSATORS-1` | — | — | — |
+| 9 | `AINDY_TOOL_IDEMPOTENCY_STRICT` | `IDEM-13` | Claw (app server), on since 2026-11-29 | live Telegram 3×3: 9 → 3; stub 25-way FAILED (21) → `IDEM-15` | — (`IDEM-15` first) |

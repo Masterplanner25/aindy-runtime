@@ -279,3 +279,17 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 - **Evidence:** CI run 46222457070 (#1011, docs only); fixed in the PR that adds this entry. #885 had moved shape 1 of
   the same file for the same reason and left shapes 2 and 3.
 - **Applies when:** a test on the shared fixture drives code that opens its own session, on any thread.
+
+## EXP-022 — a command sent over SSH from PowerShell hangs, and on the server a loop keeps running after you stop it
+
+**Status:** Verified · **Category:** Tooling · Windows · **Scope:** reaching the app server (`aindy@<tailnet address>`)
+
+- **Symptom:** a `... | ssh host "... while read -r l || [ -n \"$l\" ]; do ...; done"` from the PowerShell tool never
+  returns; after `TaskStop` the remote file it appends to keeps growing (41,000 blank lines in two minutes).
+- **Cause:** PowerShell rewrote the backtick-escaped quotes, so the server ran `[ -n $l ]` — with `$l` empty that is
+  `[ -n ]`, always true — an infinite loop. Stopping the local `ssh` does not stop the remote `bash`.
+- **Resolution:** pipe a script FILE to `bash -s` instead of quoting a one-liner, from Git Bash with Windows'
+  `C:/Windows/System32/OpenSSH/ssh.exe` (Git Bash's own `ssh` has no access to the Windows agent key; the Windows one
+  does, and Bash pipes bytes without rewriting them). After any interrupted remote command, `ps -u <user> -o pid,cmd` on
+  the server and kill what is left.
+- **Applies when:** any multi-line or quote-heavy remote command; any remote command you had to interrupt.

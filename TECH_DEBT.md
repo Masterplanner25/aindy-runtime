@@ -10720,6 +10720,90 @@ in unclassified types as the pressure to classify. Seed classes, `autonomy.decis
 decision to make explicitly, `report` mode before `prune`, committed batches, per-type counter —
 all in the design; no schema. Awaiting approval under §8.
 
+## IDEM-15 — strict at-most-once shares the connection pool it protects: past ~16–25 concurrent gated calls per process it silently degrades 🔴 correctness (consumer-found 2026-11-29)
+
+**Status: OPEN — P1. Blocks the `IDEM-13` flip.** Found by the first real-consumer soak of
+`AINDY_TOOL_IDEMPOTENCY_STRICT`: Claw on the app server (runtime 2.42.0, own database
+`claw_witness`, `scripts/effects_contention_probe.py` in infinityclaw #7, stub adapter, warm process).
+
+| concurrent sends of `claw.channel.send` (K keys × C) | strict ON: deliveries | expected |
+|---|---|---|
+| 9 (3×3), 10 (2×5), 16 (4×4) | 3, 2, 4 — one per key, the rest `replayed`, 0 pool warnings | met |
+| **25 (5×5)** | **21** (per key 3,4,4,5,5), `degraded` 16, `replayed` 4 | **not met** |
+| live Telegram, 9 (3×3) | 3 messages a person received; strict OFF the same run: 9 | met |
+
+**Mechanism.** `acquire_effect_lock` takes its DEDICATED connection from the SAME engine pool
+(`engine.connect()`, `kernel/effect_ledger.py`), and a loser holds it for its whole wait while it
+polls `pg_try_advisory_lock`. Each in-flight gated call also holds the caller's session and the
+gate's ledger reads. With the default pool (`DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20) a burst of
+~2 connections × N callers exhausts it; `acquire_effect_lock` then raises the pool timeout after
+`DB_POOL_TIMEOUT` (30 s), and `execute_tool`'s `except` (tool_registry.py, "strict lock failed …
+proceeding AT_LEAST_ONCE") proceeds — for `EXACTLY_ONCE` that is a delivery.
+
+**Three things wrong, in order of harm.**
+1. **A strict guarantee that holds only below an undocumented concurrency, set by an unrelated
+   setting.** The CI proof is 8-way (`test_soak_idempotency_strict_tool_idem13.py`), inside the cliff.
+2. **The loss is mislabelled.** A lock that could not get a connection is not counted; the caller
+   then meets the winner's `pending` row and is counted `degraded` — the label for ordinary
+   contention. An operator reads "contention" where the gate is starved
+   (`degraded_gate_error` exists for exactly this and is not used).
+3. **A successful effect can fail to finalize on the same starved pool**
+   ("effect finalize (success) failed: QueuePool limit"), leaving the row `pending` — every retry
+   of that key then degrades until `STALE_PENDING_THRESHOLD_SECONDS`. Observed once in the 25-way
+   run; 0 `pending` rows at the next read, so it resolved, but nothing guarantees that.
+
+**Likely the syscall path too** (`AINDY_SYSCALL_IDEMPOTENCY_STRICT`, `FR-27`): same
+`acquire_effect_lock`, a 300 s wait, so a starved loser holds its connection five times longer.
+Unmeasured here — the app's row-2 soak ran 8-way bursts. Measure before claiming it either way.
+
+**Directions, not decided:** a separate small engine/pool for lock connections (bounded,
+sized to the lock count, its exhaustion a COUNTED refusal-or-degrade); or take the advisory lock
+on the caller's own connection where its transaction shape allows (FR-27 §4.1 rejected this for
+the syscall path — re-read why before reusing it); and in every case count a lock-acquire error as
+`degraded_gate_error`, not as contention. Whatever ships needs a CI test ABOVE the pool size.
+
+**How to reproduce:** infinityclaw `scripts/effects_contention_probe.py --strict on --keys 5
+--concurrency 5` against a bootstrapped Postgres (`AINDY_DATABASE_URL`, `AINDY_CLAW_USER_ID`).
+
+## CAPABILITY-PROVIDER-HERD-1 — the capability bundle's first load has no lock: N cold concurrent tool calls spawn N subprocesses 🟠 resource (consumer-found 2026-11-29)
+
+**Status: OPEN — P2.** `_load_capability_definition_providers` (`platform_layer/registry.py`)
+caches each provider's bundle on the provider object after its first success
+(`CAPABILITY-PROVIDER-TIMEOUT-1`) — with no lock around the miss. The runtime's own provider
+(`runtime_agent_defaults.runtime_capability_bundle`) is subprocess-isolated by
+`_maybe_wrap_runtime_callback`, so every caller that arrives before the first load completes spawns
+its own `runtime_callback_worker` interpreter (~55 MB each, measured).
+
+Measured from Claw (sequential: ONE subprocess for the process lifetime). Cold concurrent:
+5 calls → 186 MB peak, 8 → 620 MB, 10 → 664 MB; **25 → SIGKILLed past 1.5 GB** (512 MB and
+1.5 GB container caps both exceeded). A warm process never spawns again (no TTL).
+
+**Who is exposed:** any process whose first tool calls arrive together — the app's api right
+after a restart under load, a worker draining a queue on boot. Bounded to cold start, unbounded
+in N. **Fix shape:** single-flight — a `threading.Lock` around the miss, double-checked, so one
+caller loads and the rest wait for the cached bundle; a FAILURE still must not be cached
+(CAPABILITY-PROVIDER-TIMEOUT-1's rule). Test: N threads cold, assert one provider invocation.
+
+## AUTH-SIGNAL-THREAD-1 — `auth_service` installs a SIGHUP handler at import, so a first import off the main thread fails and the KeyRing never loads 🟠 (consumer-found 2026-11-29)
+
+**Status: OPEN — P2.** `AINDY/services/auth_service.py` ends with
+`signal.signal(signal.SIGHUP, _reload_key_on_sighup)` at module scope. `signal.signal` raises
+`ValueError: signal only works in main thread` off the main thread, so the IMPORT fails.
+`capability_service._signing_keys` catches it and falls back to `SECRET_KEY`
+("KeyRing unavailable for token MAC: signal only works in main thread"), and later imports see a
+half-initialised package ("cannot import name 'auth_service' from 'AINDY.services'").
+
+**Who is exposed:** an EMBEDDED consumer whose first capability call runs on a worker thread —
+Claw's seam runs `mint_token` / `execute_tool` via `asyncio.to_thread`, so every token there is
+MAC'd with `SECRET_KEY`, never the KeyRing (rotation and the grace key do nothing for it). The
+app's api imports `auth_service` on the main thread at startup and is unaffected. Tokens are
+still MAC'd — this is not unsigned authority — but a KeyRing rotation would make tokens minted in
+a thread and verified on the main thread (or vice versa) disagree.
+
+**Fix shape:** install the handler only on the main thread
+(`threading.current_thread() is threading.main_thread()`), or move installation to startup;
+never at import. Test: import the module first from a thread and assert the KeyRing loads.
+
 ## IDEM-14 — the tool seam's idempotency key is scoped to the RUN, not the step: two steps of one run with the same tool and args share an `action_id` 🟡 open question (runtime-found 2026-09-25)
 
 **Status: CLOSED 2026-09-25 (#763; DEC-076, accepted by the owner: "idempotent per tool call /
@@ -10754,6 +10838,8 @@ first.
 ---
 
 ## IDEM-13 — the TOOL seam's `EXACTLY_ONCE` has no strict mode; under contention every concurrent caller delivers
+
+**★ 2026-11-29 — the real-consumer soak started (Claw on the app server, `[aindy] effects_strict`): live Telegram 3×3 → 3 messages (9 with strict off), and it found the flip's blocker, `IDEM-15` (strict degrades past ~16–25 concurrent calls: the lock shares the pool). The owner decided: no flip without a consumer exercising it.**
 
 **Status: OPEN — P1.** Filed 2026-09-23 from the `SUBSTRATE-WITNESS-1` soak (the numbers below are
 a measurement on a real Telegram channel, not a projection). Sibling of `IDEM-11` / `FR-27`.
