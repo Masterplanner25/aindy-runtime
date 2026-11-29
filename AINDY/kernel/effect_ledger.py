@@ -211,7 +211,18 @@ def count_gate_outcome(outcome: str) -> None:
 # 2026-09-12): the connection is closed on release, which also drops the lock, so a missed
 # release cannot outlive the pool connection. Opt-in, PostgreSQL-only; everywhere else the gate
 # behaves exactly as before (degrade under contention).
+#
+# ★ IDEM-15 (DEC-140): a WAITER holds no connection between attempts. It checks a connection out
+# for one ``pg_try_advisory_lock``, and gives it back before it sleeps; only the caller that gets
+# the lock keeps one. Holding it across the whole wait (the original shape) made every waiting
+# duplicate cost a pool connection for up to the wait ceiling: past ~30 concurrent callers on the
+# syscall path (~16-25 on the tool path, which also holds the caller's session) the pool ran out,
+# a loser could not even ASK for the lock, and the call ran anyway -- measured 2026-11-29 on a real
+# consumer (32 callers -> 14 handler runs for 8 keys) -- while every other request on the process
+# waited behind the starved pool. The poll backs off, so many waiters do not hammer the pool.
 _STRICT_LOCK_POLL_SECONDS = 0.02
+_STRICT_LOCK_POLL_MAX_SECONDS = 0.25
+_STRICT_LOCK_POLL_BACKOFF = 1.5
 
 
 def _lock_key(action_id: str) -> int:
@@ -254,6 +265,12 @@ def acquire_effect_lock(db, action_id: str, *, wait_seconds: float = 300.0):
 
     The lock is taken on a fresh connection from the same engine, in AUTOCOMMIT, so it is
     independent of both ``_gate_db`` and the request's session.
+
+    ★ IDEM-15 (DEC-140): each attempt checks a connection out and, if the lock is not granted,
+    returns it BEFORE sleeping. Only the caller that gets the lock holds a connection, so lock
+    connections scale with the effects in flight, not with the duplicates waiting on them.
+    A failure to check one out (a pool already exhausted elsewhere) raises, as before; callers
+    count it ``degraded_gate_error``.
     """
     import time
 
@@ -265,23 +282,27 @@ def acquire_effect_lock(db, action_id: str, *, wait_seconds: float = 300.0):
         return "unsupported", None
 
     key = _lock_key(action_id)
-    conn = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
     deadline = time.monotonic() + max(0.0, wait_seconds)
-    try:
-        while True:
-            got = conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": key}).scalar()
-            if got:
-                return "acquired", EffectLock(conn, key)
-            if time.monotonic() >= deadline:
-                conn.close()
-                return "timeout", None
-            time.sleep(_STRICT_LOCK_POLL_SECONDS)
-    except Exception:
+    pause = _STRICT_LOCK_POLL_SECONDS
+    while True:
+        conn = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
         try:
-            conn.close()
-        except Exception:  # pragma: no cover
-            pass
-        raise
+            got = conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": key}).scalar()
+        except Exception:
+            try:
+                conn.close()
+            except Exception:  # pragma: no cover
+                pass
+            raise
+        if got:
+            return "acquired", EffectLock(conn, key)
+        # Not ours yet: give the connection back BEFORE waiting (the IDEM-15 fix).
+        conn.close()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return "timeout", None
+        time.sleep(min(pause, remaining))
+        pause = min(pause * _STRICT_LOCK_POLL_BACKOFF, _STRICT_LOCK_POLL_MAX_SECONDS)
 
 
 #: DEC-089 — the second slot of `(False, DEGRADED)`: a live concurrent call holds this effect's

@@ -150,3 +150,39 @@ def test_strict_runs_the_tool_exactly_once_under_contention(monkeypatch, db_sess
     )
     assert rep.delta("aindy_effect_gate_outcomes_total") == WORKERS - 1
     assert sum(1 for r in results if r.get("idempotent_replay")) == WORKERS - 1
+
+
+def test_strict_holds_above_the_pool_size(monkeypatch, db_session,
+                                                    testing_session_factory, probe):
+    """IDEM-15 (DEC-140). Measured 2026-11-29 on a real consumer (Claw): strict held at 16
+    concurrent sends and FAILED at 25 (21 deliveries for 5 keys) — each waiter held a lock
+    connection for its whole wait. Now a waiter holds no lock connection between attempts.
+
+    Width: ABOVE the pool's capacity. Here the capability check is patched, so a waiter's own
+    session has not connected yet while it waits and the runtime's lock connection is the only
+    one it would hold — exactly the cost IDEM-15 removes. (A consumer whose session is already
+    connected — Claw's is, through the real capability check — still spends one connection per
+    caller; that one is the consumer's to size, and this test does not pretend otherwise.)
+    A narrower burst passed on the old code too: measured, which is why the width is this.
+    """
+    from AINDY.db.database import engine
+
+    _require_postgres(db_session)
+    pool = engine.pool
+    capacity = int(pool.size()) + max(0, int(getattr(pool, "_max_overflow", 0)))
+    n = capacity + 10
+    assert n > capacity, "liveness: the burst must exceed what the pool can hand out at once"
+    monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY", "1")
+    monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY_STRICT", "1")
+    monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY_STRICT_WAIT_SECONDS", "60")
+    name, runs = probe
+
+    with metric_window("aindy_effect_gate_outcomes_total", labels={"outcome": "degraded_gate_error"}) as gerr, \
+         metric_window("aindy_effect_gate_outcomes_total", labels={"outcome": "degraded"}) as deg:
+        results = _drive(name, testing_session_factory, str(uuid.uuid4()), workers=n)
+
+    assert len(results) == n
+    assert all(r.get("success") for r in results), [r for r in results if not r.get("success")][:2]
+    assert len(runs) == 1, f"{n} concurrent callers (pool {capacity}) ran the tool {len(runs)} times"
+    assert gerr.delta("aindy_effect_gate_outcomes_total") == 0
+    assert deg.delta("aindy_effect_gate_outcomes_total") == 0

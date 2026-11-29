@@ -1472,6 +1472,16 @@ def _execute_tool_for_run(
             logger.warning("[AgentTool] %s strict lock failed (%s); proceeding AT_LEAST_ONCE",
                            tool_name, _lock_exc)
             _lock_state, _effect_lock = "error", None
+            # IDEM-15 — a lock that could not be taken is the gate's machinery failing: count it
+            # ONCE as `degraded_gate_error` and run without the ledger, exactly as the syscall
+            # dispatcher does on the same failure (and as this function already does when the
+            # ledger read fails). Before, the caller went on to meet the winner's `pending` row and
+            # was counted `degraded` — the label for ordinary contention — so a starved pool read
+            # as traffic; and it wrote ledger rows on that starved pool, where a success finalize
+            # could fail and strand the row `pending`.
+            if not _at_most_once:
+                count_gate_outcome("degraded_gate_error")
+                _idempotent = False
         if _at_most_once and _lock_state in ("timeout", "error"):
             # DEC-089 — never degrade: refuse. Nothing was dispatched, so a retry is safe.
             count_gate_outcome("refused_at_most_once")

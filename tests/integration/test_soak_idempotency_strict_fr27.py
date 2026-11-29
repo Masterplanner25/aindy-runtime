@@ -138,3 +138,42 @@ def test_without_strict_the_base_gate_still_degrades(monkeypatch, testing_sessio
         "with strict OFF a slow handler under contention must still degrade — if this ran once, "
         "the base gate changed and strict mode is not what is being measured"
     )
+
+
+def _pool_capacity() -> int:
+    """What the GATE's engine can hand out at once: pool size + overflow, read from the engine the
+    dispatcher actually uses (``AINDY.db.database.engine``), never assumed."""
+    from AINDY.db.database import engine
+
+    pool = engine.pool
+    return int(pool.size()) + max(0, int(getattr(pool, "_max_overflow", 0)))
+
+
+def test_strict_holds_above_the_pool_size(monkeypatch, testing_session_factory, strict_on):
+    """IDEM-15 (DEC-140). A waiter used to hold its lock connection for the whole wait, so past
+    the pool's capacity a loser could not even ASK for the lock and ran the handler anyway
+    (measured 2026-11-29: 32 callers -> 5 runs for 2 keys; 40 -> 23 for 8; `degraded_gate_error`).
+    Every width this file drove before (2..16) sat inside the pool, so none could see it.
+
+    Now a waiter returns its connection between attempts: only the winner holds one.
+    """
+    _require_postgres(testing_session_factory)
+    capacity = _pool_capacity()
+    n = capacity + 10
+    assert n > capacity, "liveness: the burst must exceed what the pool can hand out at once"
+    monkeypatch.setattr(base, "WORKERS", n)
+    name, runs = _slow_probe()
+
+    with metric_window("aindy_effect_gate_outcomes_total", labels={"outcome": "degraded_gate_error"}) as gerr, \
+         metric_window("aindy_effect_gate_outcomes_total", labels={"outcome": "replayed"}) as rep, \
+         metric_window("aindy_db_pool_exhaustion_events_total") as pool_ex:
+        out = base._drive(name, str(uuid.uuid4()), {"k": "above-pool"})
+
+    out.assert_all_succeeded()
+    assert len(runs) == 1, (
+        f"{n} callers against a pool of {capacity} ran the handler {len(runs)} times. Waiters must "
+        f"not hold connections while they wait (IDEM-15)."
+    )
+    assert gerr.delta("aindy_effect_gate_outcomes_total") == 0, "no caller should fail to reach the lock"
+    assert rep.delta("aindy_effect_gate_outcomes_total") == n - 1
+    pool_ex.assert_unchanged("aindy_db_pool_exhaustion_events_total")

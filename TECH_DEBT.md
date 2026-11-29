@@ -10722,6 +10722,8 @@ all in the design; no schema. Awaiting approval under §8.
 
 ## IDEM-15 — strict at-most-once shares the connection pool it protects: past ~16–25 concurrent gated calls per process it silently degrades 🔴 correctness (consumer-found 2026-11-29)
 
+**★ 2026-11-29 — FIX BUILT (DEC-140, provisional), same day. The syscall path was measured too and fails the same way, later:** strict held at 25 concurrent callers and failed at 32 (14 runs for 8 keys; 5 for 2) and 40 (23 for 8), each burst stalling 30 s, counted `degraded_gate_error` (correctly there) — about one connection per waiter (the lock's), against the tool path's two. **The fix:** a waiter checks a connection out per `pg_try_advisory_lock` and returns it before sleeping (backoff 20 → 250 ms); only the lock holder keeps one. Same bursts after: syscall 32 / 40 / 60 → one run per key in < 1 s; Claw 25-way → 5 deliveries. Tool-seam lock failure now counts `degraded_gate_error` ONCE and runs without the ledger (the dispatcher's shape). Integration tests `test_strict_holds_above_the_pool_size` on both paths drive capacity + 10: both FAIL on the old code and pass on the fix (run on the server against a scratch database). **Remains:** a consumer's OWN connected session per concurrent call is its to size (Claw 40-way vs pool 30 still fails at its capability check — counted once now). Closes when merged; the `IDEM-13` flip still waits on the soak window.
+
 **Status: OPEN — P1. Blocks the `IDEM-13` flip.** Found by the first real-consumer soak of
 `AINDY_TOOL_IDEMPOTENCY_STRICT`: Claw on the app server (runtime 2.42.0, own database
 `claw_witness`, `scripts/effects_contention_probe.py` in infinityclaw #7, stub adapter, warm process).
