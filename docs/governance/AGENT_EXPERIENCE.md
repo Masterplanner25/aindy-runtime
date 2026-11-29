@@ -1,7 +1,7 @@
 ---
 title: "Working Agent Experience — problems agents hit here, keyed by what they saw"
 api_version: "1.0"
-last_verified: "2026-11-22"
+last_verified: "2026-11-29"
 status: current
 owner: "platform-team"
 ---
@@ -63,6 +63,7 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 | EXP-018 | `git commit -m` from PowerShell 5.1 mangles quotes or splits the message | Tooling · Windows host | Verified |
 | EXP-019 | SPA: agent run `status` is `PENDING_APPROVAL` in one response, `pending_approval` in another | Platform UI | Verified |
 | EXP-020 | A guest `import` fails with `[Errno 13] Permission denied: …/AINDY/nodus/stdlib/.nodus/cache` | Runtime · Nodus | Guarded |
+| EXP-021 | A test that starts a background thread fails now and then: a row it just wrote is gone (`404 … not found`) | Testing | Verified |
 
 ---
 
@@ -261,3 +262,20 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
   root was the installed stdlib directory, read-only for a non-root container user (NODUS-STDLIB-ROOT-1).
 - **Resolution:** upgrade past 2.40.0; the root is now a per-process temp directory (DEC-139). If you see it again, find
   what passes `project_root` to `NodusRuntime`. A guest with no import working while an importing one fails is the tell.
+
+## EXP-021 — a test that starts a background thread fails now and then: a row it just wrote is gone
+
+**Status:** Verified · **Category:** Testing · **Scope:** the shared `db_session` / `runtime_only_app` fixture
+
+- **Symptom:** an intermittent failure where a row the test or route just committed is missing, e.g. `retry approve
+  should return run state: 404 {'message': 'Run not found or not approvable'}` in
+  `test_agent_approve_idempotency.py::test_repro_cancel_retry_executes_once`. It passes on re-run and locally.
+- **Cause:** under `StaticPool` every session is one connection in one transaction, and closing ANY other session
+  rolls it back. Code that opens its own `SessionLocal()` in a thread (here `approve_run`'s `_bg_execute`) closes it
+  after the work the test waits on (`execute_event.set()`), so the rollback lands at a moment the test does not control.
+- **Resolution:** run the test on `tests/fixtures/db.py::build_private_engine` (this file's `private_session_factory`).
+  Waiting longer only moves the window. An assertion that something is ABSENT, or that an `UPDATE` matched 0 rows, can
+  pass vacuously on the same race; give it a liveness read first.
+- **Evidence:** CI run 46222457070 (#1011, docs only); fixed in the PR that adds this entry. #885 had moved shape 1 of
+  the same file for the same reason and left shapes 2 and 3.
+- **Applies when:** a test on the shared fixture drives code that opens its own session, on any thread.
