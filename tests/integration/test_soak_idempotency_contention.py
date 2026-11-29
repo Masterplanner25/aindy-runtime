@@ -171,6 +171,8 @@ def test_the_gate_degrades_to_at_least_once_under_contention(monkeypatch, testin
     know that, and until this test existed nothing said it in a form that could fail.
     """
     monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY", "true")
+    # This file measures the BASE gate; strict (default ON since DEC-141) is test_soak_idempotency_strict_fr27.py.
+    monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", "0")
     name, runs = _register_probe(exactly_once=True)
 
     # ★ Assert on the METRIC, not on a log line. Three instruments were tried here and the

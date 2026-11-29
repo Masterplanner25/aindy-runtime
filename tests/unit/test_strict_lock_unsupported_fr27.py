@@ -61,15 +61,16 @@ def test_effect_lock_release_is_idempotent():
     assert conn.closed == 1, "connection closed once"
 
 
-def test_strict_flag_defaults_off_and_is_opt_in(monkeypatch):
+def test_strict_flag_defaults_on_and_is_opt_out(monkeypatch):
+    """DEC-141: strict is the default; only an explicit falsy value turns it off."""
     from AINDY.kernel import syscall_dispatcher as D
 
     monkeypatch.delenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", raising=False)
-    assert D._syscall_idempotency_strict_enabled() is False
-    for on in ("1", "true", "yes", "on", "ON", "True"):
+    assert D._syscall_idempotency_strict_enabled() is True
+    for on in ("1", "true", "yes", "on", "ON", "True", ""):
         monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", on)
         assert D._syscall_idempotency_strict_enabled() is True
-    for off in ("0", "false", "no", "off", ""):
+    for off in ("0", "false", "no", "off", "OFF", " False "):
         monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", off)
         assert D._syscall_idempotency_strict_enabled() is False
 

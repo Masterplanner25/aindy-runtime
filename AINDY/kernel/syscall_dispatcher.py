@@ -391,11 +391,22 @@ def _syscall_idempotency_enabled() -> bool:
 
 
 def _syscall_idempotency_strict_enabled() -> bool:
-    """FR-27 strict at-most-once. **Default OFF — opt-in.** ``AINDY_SYSCALL_IDEMPOTENCY_STRICT=1``
-    (or true/yes/on) makes a concurrent-duplicate loser BLOCK on an advisory lock until the winner
-    finishes and then replay, instead of degrading to AT_LEAST_ONCE and running the handler. No
-    effect unless the base gate is engaged (EXACTLY_ONCE or a durable run, flag on, PG backend)."""
-    return os.getenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", "").strip().lower() in {"1", "true", "yes", "on"}
+    """FR-27 strict at-most-once. **Default ON since 2026-11-29 (DEC-141)** — set
+    ``AINDY_SYSCALL_IDEMPOTENCY_STRICT=0`` (or false/no/off) to opt out.
+
+    On, a concurrent-duplicate loser BLOCKS on an advisory lock until the winner finishes and then
+    replays, instead of degrading to AT_LEAST_ONCE and running the handler a second time. No
+    effect unless the base gate is engaged (EXACTLY_ONCE or a durable run, flag on, PG backend);
+    on SQLite the lock is unsupported and the gate behaves as before.
+
+    ★ Why the default moved: the app ran it on from 2026-09-30, and its 7-day readout passed
+    (8-way probe, one run per burst, 0 ``degraded*``). What held the flip was IDEM-15 — every
+    waiting loser held a pool connection, so past the pool's capacity the gate starved itself.
+    #1017 (DEC-140) fixed that, and 32/40/60 concurrent callers then ran once per key in under a
+    second. Opt-out stays because a strict loser now WAITS (up to
+    ``AINDY_SYSCALL_IDEMPOTENCY_STRICT_WAIT_SECONDS``) where it used to run immediately.
+    """
+    return os.getenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", "").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _syscall_idempotency_strict_wait_seconds() -> float:
@@ -835,8 +846,8 @@ class SyscallDispatcher:
                 from AINDY.db.database import SessionLocal
                 _gate_db = SessionLocal()
                 # FR-27 — strict mode: block on an advisory lock so a concurrent duplicate
-                # replays instead of running the handler. Opt-in, PG-only; a non-PG backend or
-                # flag-off returns immediately and the gate behaves as before.
+                # replays instead of running the handler. Default ON (DEC-141), PG-only; a
+                # non-PG backend or an explicit opt-out returns immediately (the old behaviour).
                 if _syscall_idempotency_strict_enabled() or _at_most_once:
                     from AINDY.kernel.effect_ledger import acquire_effect_lock as _acquire_lock
                     _lock_state, _gate_lock = _acquire_lock(

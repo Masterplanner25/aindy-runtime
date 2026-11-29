@@ -128,7 +128,7 @@ def test_without_strict_the_base_gate_still_degrades(monkeypatch, testing_sessio
     """Control: with strict OFF, the slow-handler contention still degrades (the defect strict
     mode fixes). Proves strict mode is what changes the outcome, not the harness."""
     monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY", "1")
-    monkeypatch.delenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", raising=False)
+    monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", "0")  # strict is the default (DEC-141)
     _require_postgres(testing_session_factory)
     monkeypatch.setattr(base, "WORKERS", WORKERS)
     name, runs = _slow_probe()

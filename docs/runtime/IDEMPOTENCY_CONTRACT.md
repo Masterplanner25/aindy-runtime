@@ -276,7 +276,8 @@ contract violation: the `EffectRecord` is finalized as `"failed"` and
 
 ## Strict at-most-once under contention (FR-27)
 
-**Default-off, opt-in via `AINDY_SYSCALL_IDEMPOTENCY_STRICT=1`. PostgreSQL only.**
+**Default ON since 2026-11-29 (DEC-141); opt out with `AINDY_SYSCALL_IDEMPOTENCY_STRICT=0`. PostgreSQL only.**
+(Default-off and opt-in from 2.12.0 until then; the app ran it on from 2026-09-30.)
 
 The base gate is a replay cache for *sequential* duplicates. Under *concurrent* duplicates it
 degrades every loser of the insert race to `AT_LEAST_ONCE` and runs the handler — a *pending*
@@ -313,6 +314,10 @@ handler runs exactly once per `action_id` under any contention width.
   `degraded_gate_error` and the call runs without the ledger, on both the syscall and the tool
   path; `AT_MOST_ONCE` refuses instead (DEC-089).
 - **Tool seam:** the same lock, behind `AINDY_TOOL_IDEMPOTENCY_STRICT` (`IDEM-13`, default 60 s wait).
+  That flag is still default **off**; DEC-141 moved the syscall flag only.
+- **What the default costs:** a contending loser waits for the winner instead of running at once,
+  and every engaged dispatch issues `pg_try_advisory_lock` + `pg_advisory_unlock` (two statements,
+  on a short-lived connection) — pinned in `tests/integration/test_work_budget.py`.
 
 ### Gate outcome labels after FR-27 (`aindy_effect_gate_outcomes_total{outcome}`)
 

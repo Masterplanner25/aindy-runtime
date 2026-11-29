@@ -78,7 +78,7 @@ def test_control_the_drive_is_concurrent(monkeypatch, testing_session_factory):
 
 def test_at_most_once_never_runs_twice_and_never_degrades(monkeypatch, testing_session_factory):
     monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY", "true")
-    monkeypatch.delenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", raising=False)  # AT_MOST_ONCE forces it
+    monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", "0")  # AT_MOST_ONCE forces it anyway
     name, runs = _register("AT_MOST_ONCE")
 
     with contextlib.ExitStack() as stack:

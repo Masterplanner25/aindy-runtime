@@ -47,7 +47,7 @@ runtime flips a default in the release after the evidence lands, and the row mov
 | Failure looks like | recall returning stale rows the caller had just written and not committed (the entry's one behaviour change: uncommitted writes are no longer visible to recall) |
 | Flips | the default in the next runtime release after 7 days / 200 runs with both signals |
 
-### 2. `AINDY_SYSCALL_IDEMPOTENCY_STRICT=1` — `FR-27` (the strict half of `IDEM-11`) — **status: on in the app since 2026-09-30; its readout passed 2026-10-07; not flipped**
+### 2. `AINDY_SYSCALL_IDEMPOTENCY_STRICT=1` — `FR-27` (the strict half of `IDEM-11`) — **status: FLIPPED — default ON from the next release (DEC-141, 2026-11-29)**
 
 | | |
 |---|---|
@@ -58,6 +58,7 @@ runtime flips a default in the release after the evidence lands, and the row mov
 | Flips | default on in the next release after the presence signal shows a refused duplicate |
 | ★ CORRECTION (2026-09-23) — Claw canNOT exercise this row | measured: Claw's effects go through `execute_tool` → the TOOL gate, and this flag is read in `syscall_dispatcher` only. The tool path has no strict mode at all (`IDEM-13`), so no amount of Claw traffic moves this row. Its real traffic DOES exercise the tool gate: 10 sequential retries replayed with nothing sent; 5 concurrent sends of one key delivered 5 messages (`degraded` ×5). This row still needs a SYSCALL consumer |
 | ★ RECORDED LATE (2026-11-29) — the app's readout | on since 2026-09-30T15:39Z; the app declared the row complete on 2026-10-07 (its `RUNTIME_2_24_0_UPGRADE.md` §9.3): its probe ran 8-way bursts of an `EXACTLY_ONCE` syscall — strict off 8 runs per burst, `degraded` 35; strict on **1 run per burst, `replayed` 35**; 109 ledger rows in the window, all `success`, no `degraded*` in 7 days of live traffic. This file never recorded it. **Not flipped:** `IDEM-15` (found 2026-11-29 on the tool path, same `acquire_effect_lock`) says strict degrades once concurrency exhausts the pool, and the app's bursts stayed at 8. Measure this path above the pool size before the default moves |
+| ★ FLIPPED (2026-11-29, DEC-141) | `IDEM-15` fixed (#1017, DEC-140) and measured on the app server: 32, 40 and 60 concurrent syscall callers ran once per key in under a second on the default 10 + 20 pool. The default is ON from the next release; `AINDY_SYSCALL_IDEMPOTENCY_STRICT=0` opts out. The app already runs it on, so its config needs no change |
 | ★ If Claw is the traffic | only a NON-WebChat channel reaches the effect seam — WebChat streams and bypasses `deliver()` entirely (measured 2026-09-22, 0 ledger rows from 4 live turns; `SUBSTRATE-WITNESS-1`). And a live Claw's `/metrics` is nodus-observability's registry, not the runtime's, so `aindy_effect_gate_outcomes_total` cannot be read from outside the process: read the `effect_records` rows (durable, survives a restart) or expose the runtime registry first |
 
 ### 3. `AINDY_DELEGATION_PRIVATE_MEMORY=1` — `RTR-4` — **status: never on anywhere**
@@ -149,7 +150,7 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | # | Flag | Entry | On your stack since | Evidence received | Default flipped in |
 |---|---|---|---|---|---|
 | 1 | `AINDY_MEMORY_RECALL_OWN_SESSION` | `DB-NODUS-BUDGET-1` | app, on since 2026-09-23 | counter window 10-02→10-09 (split across one recreate): 0 at every `stage`, 405 recalls, no pool exhaustion; no agent ran in it | 2.30.0 (DEC-106) |
-| 2 | `AINDY_SYSCALL_IDEMPOTENCY_STRICT` | `FR-27` / `IDEM-11` | app, on since 2026-09-30 | readout 2026-10-07: 8-way probe 1 run/burst, `replayed` 35; 7 days, 0 `degraded*` (recorded 2026-11-29) | — (`IDEM-15` first) |
+| 2 | `AINDY_SYSCALL_IDEMPOTENCY_STRICT` | `FR-27` / `IDEM-11` | app, on since 2026-09-30 | readout 2026-10-07: 8-way probe 1 run/burst, `replayed` 35; 7 days, 0 `degraded*` (recorded 2026-11-29) | next release (DEC-141) |
 | 3 | `AINDY_DELEGATION_PRIVATE_MEMORY` | `RTR-4` | — | — | — |
 | 4 | `AINDY_DURABLE_CONTINUATION` (+`_ALL`) | `DUR-1..4` | — | — | — |
 | 5a | `AINDY_PLANNER_MEMORY_INJECTION` | `INFINITY-RUNTIME-1` | — | — | — |
