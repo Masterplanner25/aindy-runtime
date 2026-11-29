@@ -49,7 +49,7 @@ def ledger(tmp_path, monkeypatch):
     engine = build_private_engine(tmp_path / "amo.db")
     factory = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
     monkeypatch.setattr("AINDY.db.database.SessionLocal", factory)
-    monkeypatch.delenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", raising=False)
+    monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", "0")  # strict is default ON (DEC-141); tests opt in
     try:
         yield factory
     finally:

@@ -203,6 +203,8 @@ def _engaged_gate(monkeypatch):
     from AINDY.kernel.syscall_registry import SYSCALL_REGISTRY, register_syscall
 
     monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY", "1")
+    # the base gate on a fake session; the strict lock (default ON, DEC-141) has its own suites
+    monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY_STRICT", "0")
 
     seen: dict = {"resolved": False, "cached": "<unset>"}
 
