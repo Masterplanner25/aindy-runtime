@@ -1745,6 +1745,46 @@ inside it:**
 
 ---
 
+## Entry 068 — 2026-11-29
+
+**Trigger:** `v2.42.0` release tag (`sandbox-escape-linux.yml`, run `46229572968`).
+**Commit:** `729acef` (release PR #1014's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1`, **the same as Entries 061 to 067**.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 7.29s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `46229572968`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.41.1..v2.42.0` over
+`sandbox_runner.py`, `sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/` and `publish.yml` is empty.
+
+**Near the boundary, recorded so nobody reads it as inside.** #1013 moves `nodus-lang` 5.21.0 → 6.0.1, a nodus
+major, in the Nodus guest VM, which runs in the worker process, not in the certified container sandbox:
+- 6.0.0 turns its staged warnings into refusals (unknown type names, unordered steps losing a `state` update,
+  `worker:` with no dispatcher, `run_loop()` from a module, a resumed nodus run repeating a top-level effect), makes
+  records compare by value, and removes `.tl` files and `NodusRuntime._last_vm`. Each refusal reaches the runtime as
+  a guest `failure`. Every refusal narrows what a guest can do; none widens it.
+- The default workflow store became SQLite and refuses to open beside JSON run records. The worker declares
+  `sqlite` explicitly (since #611), which nodus honours, so the guest's state root is unchanged. Pinned by
+  `test_a_stranded_json_store_does_not_stop_a_declared_sqlite_guest`, with a control.
+- The guest's confinement arguments (`allowed_paths`, subprocess, network, env, `max_memory_mb`) are passed exactly as
+  before; the guest-bounds and confinement unit tests pass unchanged on 6.0.1.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. It passed on `729acef` before the tag, along with Runtime CI, Boot Smoke
+(PostgreSQL) and the auth CVE audit, each on attempt 1. No Dependabot alert was open on the day of the tag.
+
+**Publish (run `46229572955`):**
+- The owner approved the `production` environment gate.
+- The wheel read back from PyPI (sha256 `09a77aa19116a078…`) carries `Version: 2.42.0`, `Requires-Dist:
+  nodus-lang==6.0.1`, `nodus-mcp>=0.1.6` (the `mcp` extra), `AINDY/nodus/stdlib/memory.nd`, no `.nodus/` entry, and
+  the worker's `NODUS_WORKFLOW_STORE_BACKEND=sqlite` declaration.
+- Boot Smoke on the published wheel installed on **attempt 2** (PyPI's simple index lagged the JSON API; the retry
+  waited it out).
+- The GitHub release is non-draft (05:40Z on 2026-11-29).
+
+---
+
 ## Entry 067 — 2026-11-29
 
 **Trigger:** `v2.41.1` release tag (`sandbox-escape-linux.yml`, run `46221487530`).
