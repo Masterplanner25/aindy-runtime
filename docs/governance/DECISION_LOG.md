@@ -1,6 +1,6 @@
 ---
 title: "Decision Log"
-last_verified: "2026-11-01"
+last_verified: "2026-11-29"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -2528,3 +2528,20 @@ nodus writes its bytecode cache and `deps.json` under `project_root/.nodus/` on 
 
 **Related Docs**
 - `TECH_DEBT.md` `NODUS-STDLIB-ROOT-1`; `AINDY/runtime/nodus_worker.py`; Install Smoke step "Guest module imports with a read-only installed package"
+
+---
+
+### DEC-140
+**Status:** `provisional` (2026-11-29 — `IDEM-15`; the owner: "start on Idem-15 and make sure to measure the syscall path". The shape below is the agent's choice; it becomes `accepted` when the owner merges it)
+
+**Decision — A strict-mode lock WAITER holds no database connection between attempts. `acquire_effect_lock` checks a connection out for one `pg_try_advisory_lock`, returns it before sleeping if the lock is not granted, and backs off from 20 ms to 250 ms; only the caller that gets the lock keeps a connection. On the tool seam, a lock that cannot be taken at all is counted once as `degraded_gate_error` and the call runs without the ledger, exactly as the syscall dispatcher already does. The lock stays on the SAME engine and pool; no second engine.**
+
+**Why**
+The original shape held one connection per waiter for the whole wait (up to 300 s on the syscall path). Measured on the app server on 2026-11-29 (runtime 2.42.0, default pool 10 + 20): on the syscall path, strict held at 25 concurrent callers and failed at 32 (14 handler runs for 8 keys) and 40 (23 for 8), each burst stalling 30 s on the pool timeout; on the tool path a real consumer (Claw) failed at 25 (21 deliveries for 5 keys), counted as contention. While the pool is starved, every other request on the process waits too. With waiters holding nothing, the same bursts measured 32, 40 and 60 concurrent syscall callers at one run per key in under a second, and Claw's 25-way at one delivery per key. Lock connections now scale with the effects in flight, not with the duplicates waiting on them, and the fix is local to one function.
+
+**Declined:** a separate engine and pool for lock connections (still one connection per waiter, only moved; a second pool to size and a new exhaustion mode to count). Taking the lock on the caller's own session (FR-27 §4.1: `_gate_db` commits mid-gate and the handler's session is `#157`). `pg_advisory_lock` blocking on one held connection (the original cost exactly). Raising the default pool (moves the cliff, does not remove it). Keeping the ledger write after a lock failure on the tool seam (it wrote on the starved pool, where a success finalize failed and stranded a row `pending`, and it double-counted the call).
+
+**Not changed:** a caller's OWN session is still its own. A consumer that opens and connects one session per concurrent call (Claw's seam does, through the real capability check) still needs a pool that fits its fan-in; 40 such callers against 30 connections fail before the lock is reached, now counted `degraded_gate_error` once.
+
+**Related Docs**
+- `TECH_DEBT.md` `IDEM-15`, `IDEM-13`; `docs/runtime/IDEMPOTENCY_CONTRACT.md` → *Strict at-most-once under contention*; `docs/upgrades/SOAK_REGISTER.md` rows 2 and 9

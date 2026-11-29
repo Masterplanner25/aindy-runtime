@@ -1,6 +1,6 @@
 ---
 title: "Idempotency Contract"
-last_verified: "2026-10-03"
+last_verified: "2026-11-29"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -301,9 +301,18 @@ handler runs exactly once per `action_id` under any contention width.
   lock on disconnect, and the next caller sees `pending`-young and degrades until
   `STALE_PENDING_THRESHOLD_SECONDS`. **Across-process-crash exactly-once is explicitly out of
   scope** (decided 2026-09-12) — stated here, not half-built.
-- **Pool cost:** a blocked loser holds one pooled connection while it polls, up to the wait. The
-  lock serialises same-`action_id` callers, so this is bounded per key, but a deployment turning
-  strict mode on should size `DB_POOL_SIZE`/`DB_MAX_OVERFLOW` for its expected duplicate fan-in.
+- **Pool cost (DEC-140, `IDEM-15`):** a waiting loser holds **no** connection between attempts —
+  it checks one out for each `pg_try_advisory_lock` and returns it before sleeping (backoff
+  20 ms → 250 ms). Only a caller holding the lock keeps one, so lock connections scale with the
+  effects in flight, not with the duplicates waiting. Before this, every waiter held one for its
+  whole wait: past the pool's capacity a loser could not ask for the lock and ran anyway
+  (measured: 32 concurrent callers → 14 runs for 8 keys on the default 10 + 20 pool). A caller's
+  OWN session is still its own: a consumer that connects one session per concurrent call must
+  size `DB_POOL_SIZE`/`DB_MAX_OVERFLOW` for that fan-in.
+- **Lock failure:** a lock that cannot be taken at all (the pool exhausted elsewhere) is counted
+  `degraded_gate_error` and the call runs without the ledger, on both the syscall and the tool
+  path; `AT_MOST_ONCE` refuses instead (DEC-089).
+- **Tool seam:** the same lock, behind `AINDY_TOOL_IDEMPOTENCY_STRICT` (`IDEM-13`, default 60 s wait).
 
 ### Gate outcome labels after FR-27 (`aindy_effect_gate_outcomes_total{outcome}`)
 
