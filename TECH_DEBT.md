@@ -10792,6 +10792,8 @@ caller loads and the rest wait for the cached bundle; a FAILURE still must not b
 
 ## AUTH-SIGNAL-THREAD-1 — `auth_service` installs a SIGHUP handler at import, so a first import off the main thread fails and the KeyRing never loads 🟠 (consumer-found 2026-11-29)
 
+**Status: CLOSED (2026-11-29, #1020).** `install_sighup_handler()` (idempotent, returns whether it installed) replaces the import-time `signal.signal`: it installs only from the main thread and skips with an INFO line elsewhere, so the import always succeeds and the KeyRing loads. Reproduced and verified on Linux in the consumer's image (real SIGHUP): released 2.42.0 → `ValueError: signal only works in main thread`, "KeyRing unavailable for token MAC"; fixed → imports, no fallback. The KeyRing's active key IS `SECRET_KEY`, so no token is invalidated; what changes for a threaded embedder is that rotation and the grace key now apply to it. An embedder wanting SIGHUP rotation calls `install_sighup_handler()` from its main thread. Tests run each case in a fresh interpreter (`test_auth_sighup_thread.py`): off-thread import, the main-thread control, embedder install; two fail on the old code, the control passes on both.
+
 **Status: OPEN — P2.** `AINDY/services/auth_service.py` ends with
 `signal.signal(signal.SIGHUP, _reload_key_on_sighup)` at module scope. `signal.signal` raises
 `ValueError: signal only works in main thread` off the main thread, so the IMPORT fails.

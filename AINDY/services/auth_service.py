@@ -946,5 +946,36 @@ def _reload_key_on_sighup(signum, frame) -> None:
         logger.info("[auth_service] SIGHUP received; SECRET_KEY unchanged.")
 
 
-if hasattr(signal, "SIGHUP"):
-    signal.signal(signal.SIGHUP, _reload_key_on_sighup)
+def install_sighup_handler() -> bool:
+    """Install the SIGHUP key-rotation handler. Returns True when it is installed.
+
+    ★ AUTH-SIGNAL-THREAD-1. This used to run unconditionally at import, and ``signal.signal``
+    raises ``ValueError`` off the main thread — so a FIRST import from a worker thread failed
+    outright. An embedded consumer whose capability calls run in threads (Claw's seam runs
+    ``mint_token`` / ``execute_tool`` via ``asyncio.to_thread``) never loaded this module: the
+    KeyRing was never built, token MACs fell back to ``SECRET_KEY`` ("KeyRing unavailable for
+    token MAC"), and later imports saw a half-initialised package.
+
+    Now the import always succeeds; the handler is installed only from the main thread. The
+    app's api imports this module on the main thread at startup, so nothing changes there. An
+    embedder that first imports it in a thread and wants SIGHUP rotation calls this function from
+    its own main thread. Idempotent.
+    """
+    import logging as _log
+
+    if not hasattr(signal, "SIGHUP"):
+        return False  # Windows: no SIGHUP, nothing to install
+    if threading.current_thread() is not threading.main_thread():
+        _log.getLogger(__name__).info(
+            "[auth_service] imported off the main thread; SIGHUP key rotation not installed "
+            "(call install_sighup_handler() from the main thread to enable it)"
+        )
+        return False
+    try:
+        signal.signal(signal.SIGHUP, _reload_key_on_sighup)
+    except ValueError:  # e.g. the main thread of a sub-interpreter
+        return False
+    return True
+
+
+install_sighup_handler()
