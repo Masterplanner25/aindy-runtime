@@ -1852,7 +1852,13 @@ class StrongSandboxVmRunner(_JsonRpcProcessRunner):
             require_signature_verification=self.require_signature_verification,
             require_trusted_source_for_hostile=True,
         )
-        verified_limits = [
+        # SANDBOX-EVIDENCE-2: everything read off `args` below is what the runtime ASKED the
+        # launcher for, never what the launcher did. It is reported as `requested_in_argv`, and
+        # `verified` stays False for it: only the post-launch probe (worker self-report plus
+        # kernel-observable /proc evidence) can verify a mount or network boundary, and strong
+        # certification requires that live evidence separately. A check that reads its own input
+        # is catalogue variant 7, emitted at runtime.
+        requested_limits = [
             limit_name
             for flag, limit_name in (
                 ("--memory", "memory_limit"),
@@ -1861,13 +1867,13 @@ class StrongSandboxVmRunner(_JsonRpcProcessRunner):
             )
             if flag in args
         ]
-        verified_controls: list[str] = []
+        requested_controls_in_argv: list[str] = []
         if "--mount-readonly" in args:
-            verified_controls.append("read_only_plugin_mount")
+            requested_controls_in_argv.append("read_only_plugin_mount")
         if "--network-deny-default" in args:
-            verified_controls.append("launcher_network_deny_default")
+            requested_controls_in_argv.append("launcher_network_deny_default")
         if "--deny-host-paths" in args:
-            verified_controls.append("launcher_host_path_denial")
+            requested_controls_in_argv.append("launcher_host_path_denial")
         resolved_backend = shutil.which(self.launcher) or self.launcher
         return {
             "verification_scope": "launch-argv-and-resolved-executable",
@@ -1886,7 +1892,9 @@ class StrongSandboxVmRunner(_JsonRpcProcessRunner):
             "mount_mode": {
                 "requested": "read-only",
                 "active": "read-only" if "--mount-readonly" in args else None,
-                "verified": "--mount-readonly" in args,
+                "requested_in_argv": "--mount-readonly" in args,
+                "verified": False,
+                "verified_by": "post-launch-probe",
                 "evidence": [
                     str(args[index + 1])
                     for index, value in enumerate(args[:-1])
@@ -1897,23 +1905,31 @@ class StrongSandboxVmRunner(_JsonRpcProcessRunner):
             "writable_temp": {
                 "requested": "isolated-writable-temp",
                 "active": "isolated-writable-temp" if "--tmpfs" in args else "launcher-defined",
-                "verified": "--tmpfs" in args,
+                "requested_in_argv": "--tmpfs" in args,
+                "verified": False,
+                "verified_by": "post-launch-probe",
             },
             "host_path_access": {
                 "requested": "launcher-denied-host-path-access",
                 "active": "launcher-denied-host-path-access" if "--deny-host-paths" in args else "unknown",
-                "verified": "--deny-host-paths" in args,
+                "requested_in_argv": "--deny-host-paths" in args,
+                "verified": False,
+                "verified_by": "post-launch-probe",
             },
             "network_mode": {
                 "requested": "deny-default-via-sandbox-launcher",
                 "active": "deny-default-via-sandbox-launcher" if "--network-deny-default" in args else "launcher-defined",
-                "verified": "--network-deny-default" in args,
+                "requested_in_argv": "--network-deny-default" in args,
+                "verified": False,
+                "verified_by": "post-launch-probe",
             },
             "resource_limit_mode": {
                 "requested": "sandbox-runtime-hard-limits",
-                "active": "sandbox-runtime-hard-limits" if verified_limits else "launcher-default",
-                "verified": bool(verified_limits),
-                "verified_limits": verified_limits,
+                "active": "sandbox-runtime-hard-limits" if requested_limits else "launcher-default",
+                "requested_in_argv": bool(requested_limits),
+                "requested_limits": requested_limits,
+                # No live probe field observes the launcher's limits: this stays a request.
+                "verified": False,
             },
             "hardening_profiles": {
                 "requested_controls": [
@@ -1932,7 +1948,9 @@ class StrongSandboxVmRunner(_JsonRpcProcessRunner):
                     "minimal_environment",
                     "sandbox_runtime_limits",
                 ] if runtime_identity.get("launch_reference") else [],
-                "verified_controls": sorted(set(verified_controls)),
+                "requested_controls_in_argv": sorted(set(requested_controls_in_argv)),
+                # Nothing here is verified at launch; the post-launch probe verifies the boundary.
+                "verified_controls": [],
             },
             "assurance_properties": {
                 "requested": dict(STRONG_SANDBOX_REQUIRED_ASSURANCE_PROPERTIES),
@@ -1940,15 +1958,22 @@ class StrongSandboxVmRunner(_JsonRpcProcessRunner):
                 "verified": {
                     "boundary_type": bool(resolved_backend),
                     "process_separation_model": bool(resolved_backend),
-                    "mount_mediation_model": "--mount-readonly" in args,
-                    "network_mediation_model": "--network-deny-default" in args,
+                    # verified by the post-launch probe's mount/network evidence, never by argv
+                    "mount_mediation_model": False,
+                    "network_mediation_model": False,
                     "runtime_identity_model": bool(runtime_identity.get("launch_reference")),
                     "session_verification_model": True,
                 },
+                "requested_in_argv": {
+                    "mount_mediation_model": "--mount-readonly" in args,
+                    "network_mediation_model": "--network-deny-default" in args,
+                },
             },
             "operator_note": (
-                "Verified controls reflect launch arguments and resolved launcher identity "
-                "observed by the runtime. VM isolation properties remain launcher-defined."
+                "Fields marked requested_in_argv are what the runtime asked the launcher for, not what "
+                "it did; they are never reported verified at launch. The mount and network boundary "
+                "is verified only by the post-launch probe (SANDBOX-EVIDENCE-2). Backend and runtime "
+                "identity reflect the resolved launcher and the pinned image reference."
             ),
         }
 

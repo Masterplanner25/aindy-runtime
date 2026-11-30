@@ -1,6 +1,6 @@
 ---
 title: "Sandbox Contract"
-last_verified: "2026-10-04"
+last_verified: "2026-11-30"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -331,7 +331,8 @@ recorded reason or an open item with a `TECH_DEBT.md` entry.
   bypass the hook, and an in-process tool cannot be scoped at all (`register_tool` warns). A
   kernel boundary needs the container runner at the tool seam.
 - **`strong-sandbox-certified` and `hostile-third-party` are Linux-host-only** (`C3`;
-  preparation plan in `../design/C3_NON_LINUX_STRONG_SANDBOX_PLAN.md`).
+  preparation plan in `../design/C3_NON_LINUX_STRONG_SANDBOX_PLAN.md`), **and unreachable on
+  Linux too until an `aindy-sandbox-vm` launcher exists** (`SANDBOX-EVIDENCE-2`, DEC-143).
 - **The container and strong runners are unreachable from inside a container.** The distributed
   profiles require `containerized_oci`, but a runtime that is itself the container cannot
   launch one — so no shipped compose satisfies distributed mode's sandbox chain, and
@@ -374,10 +375,15 @@ check*: the escape suite skips silently when Docker is absent, so its result is 
 when `sandbox_escape_test_posture()` reports `all_pass` with a recent `last_run`.
 
 **Coverage gaps in this table, stated so they are not inferred as covered:** the strong runner's argv is
-asserted by `test_sandbox_runner.py` but its launcher (`aindy-sandbox-vm`) is out-of-tree, and its
-launch attestation marks fields verified by checking that argv, so what those flags *do* is
-verified only by the post-launch `/proc` probe on a live Linux host, never in CI
-(`SANDBOX-EVIDENCE-2`).
+asserted by `test_sandbox_runner.py`, but **its launcher (`aindy-sandbox-vm`) does not exist**:
+not in this repo, not published, not on any host we run (checked 2026-11-30). So
+`strong-sandbox-certified` and `hostile-third-party` cannot be reached by any deployment today,
+not merely "only at deployment time". The strong runner's launch attestation reports its
+argv-derived fields (mount, writable temp, host paths, network, limits) as `requested_in_argv`
+with `verified: false`; it used to mark them verified by reading its own argv. What those flags
+*do* can be verified only by the post-launch probe on a live Linux host with a launcher, never
+in CI. Strong certification and hostile admission require that probe's mount/network results;
+the hard resource limits have no live probe and remain a request (`SANDBOX-EVIDENCE-2`, DEC-143).
 
 **Before changing anything in §4:** mutation-test it. The sandbox tests are heavy on source and
 posture assertions; a hardening flag removed from argv should turn `test_sandbox_runner.py` red

@@ -2527,8 +2527,19 @@ Do NOT close by asserting on the health endpoint alone; that proves reporting, n
 
 ## SANDBOX-EVIDENCE-2 — the strong runner's launcher flags are verified only by a live probe, never in CI
 
-**Status: OPEN (P2). Record-first: the gap is structural, and the honest fix may be "document
-the boundary of what CI can prove" rather than a new test.** Filed 2026-09-13 with
+**Status: OPEN (P2), narrowed 2026-11-30 (#1028, DEC-143).** ★ **The launcher does not exist.**
+The planned live `/proc` probe on the app server could not run: `aindy-sandbox-vm` is not in this
+repo, not published, and not on the server (`MACOS_CONTAINER_POLICY.md` already said "does not exist
+yet"). So `strong-sandbox-certified` is unreachable by any deployment, not "deployment-time". Fixed
+in #1028: the strong runner's launch attestation reports its argv-derived fields as
+`requested_in_argv` with `verified: false` (it said `verified: True` from its own argv); strong
+certification checks "requested" and keeps requiring the live mount/network results; and hostile
+admission now enforces the three live results its published requirements always listed but never
+checked. **Open for:** a launcher (then the live probe this entry asks for), and the hard resource
+limits, which no live probe observes and which stay an argv request.
+
+**Was:** OPEN (P2). Record-first: the gap is structural, and the honest fix may be "document
+the boundary of what CI can prove" rather than a new test. Filed 2026-09-13 with
 `SANDBOX-EVIDENCE-1`, from `SANDBOX_CONTRACT.md` §4 and §8.
 
 **The claim.** `StrongSandboxVmRunner._process_args()` (`sandbox_runner.py:2007`) builds an
