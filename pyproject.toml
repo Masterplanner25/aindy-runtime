@@ -65,7 +65,7 @@ dependencies = [
   "opentelemetry-exporter-otlp-proto-grpc==1.45.2",
   "opentelemetry-instrumentation-fastapi==0.66b2",
   "opentelemetry-sdk==1.45.2",
-  "passlib==1.7.4",
+  "passlib==1.9.5",
   "pendulum==3.3.0",
   "pgvector==0.5.1",
   "prometheus-fastapi-instrumentator==8.1.0",
