@@ -2535,8 +2535,8 @@ in #1028: the strong runner's launch attestation reports its argv-derived fields
 `requested_in_argv` with `verified: false` (it said `verified: True` from its own argv); strong
 certification checks "requested" and keeps requiring the live mount/network results; and hostile
 admission now enforces the three live results its published requirements always listed but never
-checked. **Open for:** a launcher (then the live probe this entry asks for), and the hard resource
-limits, which no live probe observes and which stay an argv request.
+checked. **Open for:** a launcher (`SANDBOX-LAUNCHER-1`, then the live probe this entry asks for), and
+the hard resource limits, which no live probe observes and which stay an argv request.
 
 **Was:** OPEN (P2). Record-first: the gap is structural, and the honest fix may be "document
 the boundary of what CI can prove" rather than a new test. Filed 2026-09-13 with
@@ -2573,6 +2573,39 @@ the behaviour) and — because the attestation itself checks the argv — the ru
 **Related, not the same.** `C3` is about *non-Linux* strong sandbox; this is about evidence for
 the *Linux* one. ISOLATION plan C1 Scope B2 (privileged launcher with BPF introspection) would
 strengthen the live probe, not bring it into CI.
+
+---
+
+## SANDBOX-LAUNCHER-1 — no `aindy-sandbox-vm` launcher exists, so the strong sandbox tier cannot run
+
+**Status: OPEN — deferred by decision (P3 until untrusted plugins are planned).** Filed 2026-11-30
+at the owner's request, split out of `SANDBOX-EVIDENCE-2` so the build is not mistaken for part of
+that evidence entry.
+
+**What is missing.** `StrongSandboxVmRunner` resolves `AINDY_PLUGIN_STRONG_SANDBOX_LAUNCHER`
+(default `aindy-sandbox-vm`) on `PATH` and fails closed when it is absent. No such program exists:
+not in this repo, not published, not on any host we run (checked 2026-11-30). So the
+`strong_sandbox_vm` runner cannot launch, `strong-sandbox-certified` is unreachable, and the
+`hostile-third-party` deployment profile cannot admit a plugin.
+
+**Who needs it.** Only a deployment that runs plugin code from parties it does not trust. Nothing
+running today does: the app's production compose sets no sandbox runner or deployment profile, and
+Claw is first-party. Trusted and first-party plugins have the container tier
+(`containerized_oci`), which the 17-test escape suite exercises on every release tag.
+
+**What building it means.** The contract is written: `docs/design/C3_NON_LINUX_STRONG_SANDBOX_PLAN.md`
+§2.1. A program on `PATH` that mounts the plugin root read-only, denies network egress and host
+paths by default, enforces hard memory / CPU / process limits, boots the pinned sandbox image, and
+bridges the extension worker's stdio JSON-RPC. The realistic shape is a thin wrapper over an existing
+isolation runtime (gVisor `runsc`, Kata Containers, or Firecracker), not a hand-built VM. The image,
+trust-chain and attestation plumbing already exist as settings.
+
+**Then, and only then:** `SANDBOX-EVIDENCE-2`'s live probe on a real host, an escape suite written
+against the strong runner (a second `tests/sandbox/`), and a decision on how the hard resource
+limits get live evidence (today they are an argv request, DEC-143). Linux first; non-Linux is `C3`.
+
+**Not to do meanwhile:** cite the strong tier, `strong-sandbox-certified` or `hostile-third-party`
+as available in any doc, handoff or release note.
 
 ---
 
