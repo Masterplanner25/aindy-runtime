@@ -7,7 +7,6 @@ export const FEATURE_FLAGS = Object.freeze({
   OPERATOR_FLOW_STRATEGIES:  true,  // OPER-DEFER-001: closed 2026-06-15 — /platform/flows/strategies served
   OPERATOR_AUTOMATION_LOGS:  true,  // OPER-DEFER-002: closed 2026-06-15 — /automation/logs served
   OPERATOR_SCHEDULER_STATUS: true,  // SCHED-001/002/003: fixed 2026-06-04 — direct impl, no flow dependency
-  RIPPLETRACE_VIEWER:        false, // RIPPLE-ROUTES-001: load-trace path is bare monolith path
 });
 
 // ── Runtime-only operator routes (FR-21) ─────────────────────────────────────
@@ -36,6 +35,11 @@ export const RUNTIME_ROUTES = Object.freeze({
     DEAD_LETTERS_DRAIN: "/platform/queue/dead-letters/drain",
     DEAD_LETTER_REPLAY: (jobId) => `/platform/queue/dead-letters/${encodeURIComponent(jobId)}/replay`,
     DEAD_LETTER_DELETE: (jobId) => `/platform/queue/dead-letters/${encodeURIComponent(jobId)}`,
+  }),
+  // RIPPLE-ROUTES-001 — the runtime's own trace graph (RTR-7): its causal graph, or the app's
+  // richer one when the app registers it. Replaces the app-domain RippleTrace viewer.
+  TRACE: Object.freeze({
+    EXECUTION_GRAPH: (traceId) => `/platform/observability/execution_graph/${encodeURIComponent(traceId)}`,
   }),
   // FR-66 — the signed-in user's own connected MCP apps (OAuth grants). Not a /platform
   // route: it is per-user, session-only, and answers for whoever is signed in.

@@ -147,3 +147,9 @@ export function revokeMcpGrant(grantId) {
   // 204, no body — nothing to unwrap.
   return authRequest(RUNTIME_ROUTES.MCP_GRANTS.REVOKE(grantId), { method: "DELETE" });
 }
+
+// RIPPLE-ROUTES-001 — one trace as a causal graph: {nodes, edges, root_event, terminal_events,
+// ripple_span, insights}.
+export function getExecutionGraph(traceId) {
+  return authRequest(RUNTIME_ROUTES.TRACE.EXECUTION_GRAPH(traceId), { method: "GET" }).then(unwrapEnvelope);
+}

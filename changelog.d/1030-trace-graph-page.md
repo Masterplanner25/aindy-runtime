@@ -1,0 +1,6 @@
+### Changed — the operator console's RippleTrace page is now a working Trace Graph page (#1030)
+
+- **What was wrong:** the platform SPA's RippleTrace page called `GET /rippletrace/{trace_id}`, which nothing serves: the app's route is mounted at `/apps/rippletrace/{trace_id}`, and a runtime-only deployment has no rippletrace app at all. The page was hidden behind a feature flag (`RIPPLE-ROUTES-001`) on the belief that the runtime had no per-trace route; it has one, `GET /platform/observability/execution_graph/{trace_id}`.
+- **Now:** the page is **Trace Graph** (`/platform/trace`, in the nav). It reads the runtime's own execution graph: the runtime's causal graph, or the app's richer graph when the app has registered it. It shows the graph, the trace summary, insights (when the app provides them) and a node inspector. The app-only tabs (narrative, predictions, recommendations, causal chain) are removed; the app keeps its own full RippleTrace viewer.
+- **Ships with the wheel:** the SPA is prebuilt into the package, so this reaches a container only with a runtime release and the Dockerfile pin.
+- **What a green check means:** `test_platform_operator_panels.py` now asserts the trace route is declared, served with GET, routed, in the nav and admin-guarded; a typo in the path fails it (mutation-checked).

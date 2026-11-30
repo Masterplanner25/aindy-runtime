@@ -3,7 +3,6 @@ import { NavLink, Outlet } from "react-router-dom";
 
 import { useAuth } from "@aindy/ui-kit";
 import { useSystem } from "@aindy/ui-kit";
-import { FEATURE_FLAGS } from "../../api/_routes.js";
 
 // ── Icons (inline, no dependency) ──────────────────────────────────────────────
 type IconProps = SVGProps<SVGSVGElement>;
@@ -64,7 +63,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/webhooks",     label: "Webhooks",       icon: IconWebhooks,  runtime: true  },
   { to: "/dead-letters", label: "Dead Letters",   icon: IconDlq,       runtime: true  },
   { to: "/connected-apps", label: "Connected Apps", icon: IconLink,    runtime: true  },
-  { to: "/trace",        label: "RippleTrace",    icon: IconTrace,     runtime: false, featureFlag: FEATURE_FLAGS.RIPPLETRACE_VIEWER },
+  { to: "/trace",        label: "Trace Graph",    icon: IconTrace,     runtime: true  },
 ];
 
 export default function PlatformShell() {

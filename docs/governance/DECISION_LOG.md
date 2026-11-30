@@ -2590,3 +2590,16 @@ The planned evidence step was a live `/proc` probe of the strong runner on the a
 
 **Related Docs**
 - `TECH_DEBT.md` `SANDBOX-EVIDENCE-2`; `docs/runtime/SANDBOX_CONTRACT.md` §4 coverage gaps; `docs/governance/TRUSTING_A_GREEN_CHECK.md` variant 7
+
+### DEC-144
+**Status:** `accepted` (2026-11-30 — `RIPPLE-ROUTES-001`; the owner first chose to remove the viewer, then, told the runtime serves its own trace graph, chose to repoint it)
+
+**Decision — The platform SPA keeps a runtime-owned Trace Graph page that reads `GET /platform/observability/execution_graph/{trace_id}` (declared in `RUNTIME_ROUTES.TRACE`). It keeps the graph, summary, insights and node inspector; the app-domain tabs (narrative, predictions, recommendations, causal chain) and the app-domain client `platform/src/api/rippletrace.js` are removed. The ui-kit's `RIPPLETRACE` route group is left to the app.**
+
+**Why**
+The page called the app's route without its `/apps` mount, and in a runtime-only deployment there is no rippletrace app at all. The runtime already serves a per-trace graph with the same shape (RTR-7), falling back to its own causal graph and using the app's when registered, so an operator gets a working trace view with no app dependency.
+
+**Declined:** removing the page outright (the operator console would have no trace view while the runtime serves one). Fixing the app paths and keeping all tabs (app-domain UI inside the runtime console). Fixing the ui-kit's `RIPPLETRACE` group upstream (the app owns those paths and already corrects them in its client).
+
+**Related Docs**
+- `TECH_DEBT.md` `RIPPLE-ROUTES-001`; `docs/runtime/UI_CONTRACT.md`; app `TECH_DEBT` `UIKIT-ROUTE-DRIFT-1`

@@ -3869,7 +3869,20 @@ PLATFORM-UI-ENV-1 (localhost baked into bundle) closed 2026-06-05 — relative-U
 
 ## RIPPLE-ROUTES-001 — RippleTraceViewer load-trace issues bare monolith-era path; no served runtime route
 
-**Status:** Open — deferred until runtime serves a per-trace load route.
+**Status: CLOSED (2026-11-30, #1030).** The premise was wrong in both halves. The route was
+served all along, by the app at `/apps/rippletrace/{trace_id}` (the runtime mounts every plugin
+router under `/apps`; live on the app server: `/apps/rippletrace/x` → 401, `/rippletrace/x` →
+404). The fault was the ui-kit's whole `RIPPLETRACE` group (~25 paths) omitting `/apps`, which the
+app already corrects in its own client (`UIKIT-ROUTE-DRIFT-1`) and uses in its own viewer. And the
+runtime did have a per-trace route: `GET /platform/observability/execution_graph/{trace_id}`
+(RTR-7), same graph shape, working in runtime-only mode. The owner chose (DEC-144) to keep a runtime-owned
+viewer: the page is now **Trace Graph**, reads that route through `RUNTIME_ROUTES.TRACE`, keeps the
+graph, summary, insights and node inspector, and drops the app-only narrative / prediction /
+recommendation / causal-chain tabs and `platform/src/api/rippletrace.js`. The flag is gone and the
+nav entry is a runtime one. Not changed here: the ui-kit's `RIPPLETRACE` paths (the app owns
+those; fixing them upstream is a ui-kit change).
+
+**Was:** Open — deferred until runtime serves a per-trace load route.
 
 **Discovered:** 2026-06-03 during RippleTraceViewer walk (ROUTES audit follow-on).
 
