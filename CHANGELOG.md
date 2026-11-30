@@ -4,6 +4,48 @@
 
 _Nothing yet._
 
+## 2.43.0 — 2026-11-29
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.43.0.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). No dependency, UI, ui-kit or aindy-sdk change.
+
+- **`AINDY_SYSCALL_IDEMPOTENCY_STRICT` defaults ON (DEC-141).** On PostgreSQL, a concurrent duplicate of an
+  `EXACTLY_ONCE` syscall now waits for the first call and replays its result instead of running the handler again.
+  `AINDY_SYSCALL_IDEMPOTENCY_STRICT=0` restores the old behaviour. If you already set it to `1`, nothing changes.
+- **Strict mode no longer breaks above the database pool size (IDEM-15, DEC-140).** Waiting callers hold no
+  connection, so bursts larger than `DB_POOL_SIZE` + `DB_MAX_OVERFLOW` run once per key instead of degrading.
+- **Two fixes found by a real consumer's soak:** concurrent cold tool calls start one capability-provider worker
+  process instead of one each (CAPABILITY-PROVIDER-HERD-1), and importing `auth_service` off the main thread no
+  longer fails (AUTH-SIGNAL-THREAD-1).
+
+### Changed — strict idempotency is the default on the syscall path (#1022)
+
+- **Read before upgrading:** `AINDY_SYSCALL_IDEMPOTENCY_STRICT` now defaults ON (DEC-141). On PostgreSQL, when two callers race the same `EXACTLY_ONCE` syscall, the second now **waits** for the first to finish (up to `AINDY_SYSCALL_IDEMPOTENCY_STRICT_WAIT_SECONDS`, default 300 s) and replays its result, where before it ran the handler a second time. To keep the old behaviour, set `AINDY_SYSCALL_IDEMPOTENCY_STRICT=0`. Deployments that already set it to `1` see no change.
+- **Why it was wrong:** with the default off, `EXACTLY_ONCE` held only for sequential duplicates. Concurrent duplicates ran the handler once per caller (measured: 8 barrier-released callers, 8 runs). The app has run strict mode since 2026-09-30: its 8-way bursts went to 1 run per burst, and 7 days of live traffic showed no `degraded*` outcomes. The flip waited on `IDEM-15`, which made strict mode fail once concurrency exceeded the database pool; #1017 fixed that.
+- **Cost:** each engaged dispatch on PostgreSQL issues two more statements (`pg_try_advisory_lock`, `pg_advisory_unlock`) on a short-lived connection. A handler slower than the wait degrades and is counted `degraded_lock_timeout`; raise the wait if you have one.
+- **Unchanged:** SQLite (no advisory locks; the gate behaves as before), `AT_MOST_ONCE` (always took the lock), and the tool seam: `AINDY_TOOL_IDEMPOTENCY_STRICT` is still default off, pending its own consumer soak (`IDEM-13`).
+- **What a green check means:** `test_work_budget.py` now records the base gate's cost with strict pinned off, plus the lock's two statements separately. The base-gate contention soak and the unit suites that test the base gate now set strict to `0` explicitly instead of relying on the default.
+
+### Fixed — strict idempotency no longer breaks once concurrency exceeds the database pool (#1017)
+
+- **What was wrong:** in strict mode (`AINDY_SYSCALL_IDEMPOTENCY_STRICT`, `AINDY_TOOL_IDEMPOTENCY_STRICT`), every caller waiting on another call's lock held a pooled database connection for its whole wait, up to 300 s on the syscall path. Once concurrent duplicates outnumbered the pool (default `DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20), a waiting caller could not even ask for the lock, so the effect ran anyway. Meanwhile every other request in the process queued behind the exhausted pool. Measured on runtime 2.42.0: 32 concurrent syscall callers ran the handler 14 times for 8 keys, with a 30 s stall; a real consumer's 25 concurrent tool sends delivered 21 messages for 5 keys (`IDEM-15`).
+- **Now:** a waiting caller checks out a connection for each lock attempt and returns it before sleeping, with backoff from 20 ms up to 250 ms. Only the call holding the lock keeps a connection. The same bursts (32, 40 and 60 concurrent syscall callers; 25 tool sends) ran once per key in under a second (DEC-140).
+- **Tool seam:** when the lock cannot be taken at all, the call is counted once as `degraded_gate_error` and runs without the ledger, the same as the syscall path. Before, the call was counted `degraded` (the label for ordinary contention) and wrote ledger rows on the starved pool, where a successful send could fail to record its success and leave the row `pending`.
+- **Still yours to size:** a caller's own session. An embedded consumer that opens and connects one session per concurrent call needs a pool that fits that fan-in.
+- **What a green check means:** both strict soaks now include `test_strict_holds_above_the_pool_size`, which drives the pool's capacity + 10 concurrent callers. Every earlier width (2–16) fit inside the pool, so none of those tests could detect this.
+
+### Fixed — cold concurrent tool calls no longer spawn one capability-provider subprocess each (#1019)
+
+- **What was wrong:** the runtime loads its capability bundle on the first tool call, in a subprocess (about 55 MB), and caches it. Nothing stopped concurrent callers from all starting that load: every call that arrived before the first load finished spawned its own subprocess. On a real consumer's image, 25 cold concurrent tool calls ran 25 subprocesses, peaked at 1.83 GB and took 11.4 s; under tighter memory limits the process was killed. Any process whose first tool calls arrive together is exposed, including an API right after a restart under load (`CAPABILITY-PROVIDER-HERD-1`).
+- **Now:** the first load is single-flight. One caller runs the provider and the others wait for its result: 1 subprocess, 93 MB, 2.2 s for the same 25 callers. If that attempt fails, the callers already waiting share the failure (fail closed) rather than each re-running a slow provider in turn. The next call after that retries, so a failure is still never cached. A warm process never takes the lock.
+
+### Fixed — importing `auth_service` off the main thread no longer fails; embedded consumers get the key ring (#1020)
+
+- **What was wrong:** `AINDY/services/auth_service.py` installed its SIGHUP key-rotation handler when the module was imported, and `signal.signal` raises off the main thread. So when the first import happened in a worker thread, the import failed. That's the case for an embedded consumer whose capability calls run in threads, such as Claw's effect seam via `asyncio.to_thread`. The consumer's tokens were then signed with the plain `SECRET_KEY` fallback ("KeyRing unavailable for token MAC"), later imports saw a half-initialised package, and key rotation never applied to it (`AUTH-SIGNAL-THREAD-1`). The app's API imports the module on its main thread and was not affected.
+- **Now:** the import always succeeds and the key ring loads. The handler is installed only from the main thread, through the new idempotent `install_sighup_handler()`. An embedder that wants SIGHUP rotation calls it from its own main thread.
+- **Existing tokens:** none are invalidated, because the key ring's active key is `SECRET_KEY`.
+
+
 ## 2.42.0 — 2026-11-29
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.42.0.md`.
