@@ -9037,7 +9037,8 @@ made the problem sound bigger.
 
 ## FR-25 — three places a runtime failure is less legible than it needs to be
 
-**Status: (a) and (c) SHIPPED 2026-09-11 (#620). (b) OPEN — route contract change, needs approval.**
+**Status: CLOSED (2026-09-11) — (a) and (c) #620, (b) #623** (six routes that answered 500 on a
+malformed id answer 422). *(Header corrected 2026-11-30; it still read "(b) OPEN".)*
 
 Filed 🔴 observability. All three are one shape: *a failure the runtime already knows about,
 arriving somewhere it cannot be read.* None needed new behaviour — the message existed, was
@@ -9194,7 +9195,9 @@ a direct `from_request` call with no `request.state` (the non-HTTP construction)
 
 ## FR-23 — `/observability/system` reports 0 syscalls and 0 tools while ~90 and 16 are live
 
-**Status: METRIC HALF SHIPPED 2026-09-11 (#622); the ABI decision is OPEN.** Filed 🔴 observability on 2026-08-22 — **sat a month in
+**Status: CLOSED (2026-09-12) — metric half #622, ABI half #626** (the two unused registration
+seams deprecated with a window; see the end of this entry). *(Header corrected 2026-11-30; it still
+read "the ABI decision is OPEN".)* Filed 🔴 observability on 2026-08-22 — **sat a month in
 their document while our registry said "next available: FR-23".** A confident wrong number on an
 operator surface, from two causes.
 
@@ -10069,7 +10072,10 @@ filed alongside: `agent_runs.wait_state` is NOT cleared after a resumed run comp
 
 ## FR-37 — `@aindy/ui-kit` unwraps by shape and never reads `X-AINDY-Envelope`; FR-19's discriminator has no consumer 🟡 ui-kit (intake)
 
-**Status: OPEN — filed by the app 2026-09-16 (ui-kit 2.0.0), intake 2026-09-20.** The ui-kit is
+**Status: CLOSED (2026-09-21) — option 1 shipped in `@aindy/ui-kit` 2.1.0** (ui-kit PR #4;
+runtime adopted it in #735, released in 2.22.0): `request()` reads `X-AINDY-Envelope` and resolves
+the body there. *(Header corrected 2026-11-30.)* **Was:** OPEN — filed by the app 2026-09-16
+(ui-kit 2.0.0), intake 2026-09-20. The ui-kit is
 the runtime's UI (owner's ruling 2026-09-16), repo `C:\dev\aindy-ui-kit`. Premise to verify:
 `src/api/_core.js::request()` parses the body and returns it; `unwrapEnvelope()` decides by shape
 (`"data" in response`), so a bare `{data: …}` row from a non-pipeline route is unwrapped as if it
@@ -16864,7 +16870,14 @@ refusal, fails them.
 
 ## INITIATOR-IDENTITY-1 — the identity that initiates work is not the identity the runtime authenticates
 
-**Status: OPEN — P2 today, P0 the day an inbound-driven consumer ships.** Filed 2026-08-18.
+**Status: OPEN — design APPROVED 2026-11-30 (DEC-145), not built. P2 until an inbound consumer
+serves people other than its operator; P0 that day.** Filed 2026-08-18. ★ The trigger was
+"an inbound-driven consumer ships", and one has (Claw on Telegram, 2026-09-22), but its only
+allowed user is its operator, so no second identity is involved and nothing collapses yet. The
+trigger is that second person: e.g. Claw opening `allowed_users`, or any webhook/channel consumer
+acting for peers. Note for the build: Claw embeds the runtime and calls `execute_tool` directly,
+so none of the design's transport writers (HTTP header, MCP server, agent runtime) reach it; an
+embedded consumer must set `subject` itself, through the same constrain-only field.
 Provenance: `OPENCLAW_ON_AINDY_RUNTIME_AUDIT.md` (`C:\codev\openclaw_research\`) — an audit
 performed to fill the one folder in the comparative corpus that had no runtime-facing document.
 **It is the only finding in twelve folders that required an inbound-event-driven comparand to

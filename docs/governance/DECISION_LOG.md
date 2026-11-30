@@ -2603,3 +2603,18 @@ The page called the app's route without its `/apps` mount, and in a runtime-only
 
 **Related Docs**
 - `TECH_DEBT.md` `RIPPLE-ROUTES-001`; `docs/runtime/UI_CONTRACT.md`; app `TECH_DEBT` `UIKIT-ROUTE-DRIFT-1`
+
+### DEC-145
+**Status:** `accepted` (2026-11-30 — `INITIATOR-IDENTITY-1`; the owner chose "approve design, build later")
+
+**Decision — The four decisions in `docs/design/INITIATOR_IDENTITY_DESIGN.md` §5 are accepted as written: (1) `SyscallContext.subject` is asserted, set by the transport, `None` by default, and `user_id` stays the authenticated owner of authorisation, ownership and memory; (2) its readers are constrain-only and enumerated (a per-subject quota sub-key under the tenant, an LLM attribution label, an event payload key, OTel `enduser.pseudo.id`), and the forbidden set (authorisation, ownership filters, memory namespace) is pinned by an AST census; (3) the `X-AINDY-Subject` header is honoured only for API-key principals, never a session; (4) no schema: payload and metadata keys only. Nothing is built now. The P0 trigger is restated as an inbound consumer serving people other than its operator.**
+
+**Why**
+The entry's trigger, "an inbound-driven consumer ships", fired in name with Claw on Telegram, but Claw's only allowed user is its operator, so every collapse the entry describes (quota, LLM spend, audit attributed to the operator) is still correct attribution. Approving the shape now means the day a second person appears, the build starts from settled decisions instead of re-opening them under pressure.
+
+**Recorded for the build:** Claw embeds the runtime and calls `execute_tool` directly, so no §3 transport writer reaches it; an embedded consumer sets `subject` itself, under the same constrain-only rule.
+
+**Declined:** building now (it would attribute every call to one peer, the operator). Leaving the design unapproved (the next builder would have to get the same four decisions signed off).
+
+**Related Docs**
+- `TECH_DEBT.md` `INITIATOR-IDENTITY-1`; `docs/design/INITIATOR_IDENTITY_DESIGN.md`; DEC-036, DEC-099
