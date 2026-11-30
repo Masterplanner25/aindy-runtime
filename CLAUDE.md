@@ -248,7 +248,8 @@ A soak assertion must not be stricter than the contract.
 ### Open — P2 and below
 
 - **IDEM-13** — tool-seam strict (`AINDY_TOOL_IDEMPOTENCY_STRICT`) BUILT, default OFF. Flip waits on the Claw soak (app server, from 2026-11-29). Its blocker IDEM-15 is CLOSED (#1017, DEC-140). The same soak found and closed CAPABILITY-PROVIDER-HERD-1 (#1019), AUTH-SIGNAL-THREAD-1 (#1020). All three unreleased.
-- **SANDBOX-EVIDENCE-2** — no `aindy-sandbox-vm` launcher exists, so `strong-sandbox-certified` is unreachable. Argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
+- **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
+- **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
 - **EFFECT-MANIFEST-1** — *(Aider)* record-only: know the effect set before executing.
 - **EMBEDDED-FLOOR-1** — *(Aider)* no profile below `single-instance`; a soak-and-declare gate, not a capability gap.
