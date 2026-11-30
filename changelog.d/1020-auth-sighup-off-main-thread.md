@@ -1,5 +1,0 @@
-### Fixed — importing `auth_service` off the main thread no longer fails; embedded consumers get the key ring (#1020)
-
-- **What was wrong:** `AINDY/services/auth_service.py` installed its SIGHUP key-rotation handler when the module was imported, and `signal.signal` raises off the main thread. So when the first import happened in a worker thread, the import failed. That's the case for an embedded consumer whose capability calls run in threads, such as Claw's effect seam via `asyncio.to_thread`. The consumer's tokens were then signed with the plain `SECRET_KEY` fallback ("KeyRing unavailable for token MAC"), later imports saw a half-initialised package, and key rotation never applied to it (`AUTH-SIGNAL-THREAD-1`). The app's API imports the module on its main thread and was not affected.
-- **Now:** the import always succeeds and the key ring loads. The handler is installed only from the main thread, through the new idempotent `install_sighup_handler()`. An embedder that wants SIGHUP rotation calls it from its own main thread.
-- **Existing tokens:** none are invalidated, because the key ring's active key is `SECRET_KEY`.
