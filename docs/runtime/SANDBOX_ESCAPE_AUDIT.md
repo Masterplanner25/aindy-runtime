@@ -2844,3 +2844,38 @@ inside it:**
 
 **Schema:** ★ Alembic `0020` (`system_events.source` 32 → 128, FR-41) — a width, not a
 boundary. Boot Smoke installed the published wheel on attempt 1.
+
+## Entry 069 — 2026-11-30
+
+**Trigger:** `v2.43.0` release tag (`sandbox-escape-linux.yml`, run `46329663929`).
+**Commit:** `0e146b8` (release PR #1024's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1`, **the same as Entries 061 to 068**.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 7.20s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `46329663929`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.42.0..v2.43.0` over
+`sandbox_runner.py`, `sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/` and `publish.yml` is empty.
+
+**Near the boundary, recorded so nobody reads it as inside.**
+- #1019 (CAPABILITY-PROVIDER-HERD-1) changes how often the runtime-callback subprocess is started for a cold
+  capability-provider load: once per burst instead of once per caller. The subprocess, its payload and its
+  isolation are unchanged, and it is not the certified container sandbox.
+- #1017 / #1022 (DEC-140, DEC-141) change the effect ledger's strict lock and its default; #1020 changes when
+  `auth_service` installs its SIGHUP handler. None of the three touches process isolation.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `0e146b8`'s. No Dependabot alert was open on the day of the tag.
+
+**Publish (run `46329663779`):**
+- The owner approved the `production` environment gate.
+- The wheel read back from PyPI (sha256 `9219d2874fcf9c94…`) carries `Version: 2.43.0`, `Requires-Dist:
+  nodus-lang==6.0.1`, `AINDY/nodus/stdlib/memory.nd`, no `.nodus/` entry, and the strict default (`0`/`false`/`no`/`off`
+  opt out).
+- Boot Smoke on the published wheel installed on **attempt 2** (PyPI's simple index lagged the JSON API; the retry
+  waited it out).
+- The GitHub release is non-draft (00:48Z on 2026-11-30).
+
+---
