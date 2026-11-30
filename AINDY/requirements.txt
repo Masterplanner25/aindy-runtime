@@ -36,7 +36,7 @@ pydantic-settings==2.15.0
 pymongo==4.19.0
 pyphen==0.18.1
 python-dateutil==4.0.0
-python-dotenv==1.2.3
+python-dotenv==1.2.4
 regex==2026.11.9
 requests==2.34.2
 setuptools==84.1.0
