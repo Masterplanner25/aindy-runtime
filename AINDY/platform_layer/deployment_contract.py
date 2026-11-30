@@ -414,9 +414,10 @@ def hostile_third_party_attestation_requirements() -> dict[str, Any]:
         "operator_note": (
             "Hostile third-party mode requires strong_sandbox_vm plus live host "
             "attestation that the runtime actually observed a launched sandbox "
-            "backend, a signed and trusted pinned runtime identity, a verified read-only artifact "
-            "mount, verified hard resource-limit launch flags, and a successful "
-            "post-launch continuity, guard-state, and live mount/network policy probe."
+            "backend, a signed and trusted pinned runtime identity, a read-only artifact mount and "
+            "hard resource limits requested of the launcher, and a successful post-launch "
+            "continuity, guard-state, and live mount/network policy probe. The launch arguments "
+            "are a request; the live probe is the evidence (SANDBOX-EVIDENCE-2)."
         ),
     }
 
@@ -585,14 +586,17 @@ def hostile_third_party_attestation_violations(
         violations.append("launch_attestation.backend_identity")
     if not bool((launch_attestation.get("runtime_identity") or {}).get("verified")):
         violations.append("launch_attestation.runtime_identity")
-    if not bool(artifact_mount.get("verified")):
+    # SANDBOX-EVIDENCE-2: the strong runner reports the read-only mount and the hard limits as
+    # `requested_in_argv`; it never claims to have verified its own launch arguments. A request
+    # is accepted here, and the boundary itself must show up in the live probe below.
+    if not (artifact_mount.get("requested_in_argv") or artifact_mount.get("verified")):
         violations.append("mount_isolation.artifact_mount")
     if (
         str(effective_resource_limits.get("enforcement") or "")
         != "sandbox-runtime-hard-limits"
     ):
         violations.append("effective_resource_limits.enforcement")
-    if not bool(resource_limit_mode.get("verified")):
+    if not (resource_limit_mode.get("requested_in_argv") or resource_limit_mode.get("verified")):
         violations.append("launch_attestation.resource_limit_mode")
     if str(post_launch_verification.get("status") or "") != "passed":
         violations.append("post_launch_verification.status")
@@ -610,6 +614,20 @@ def hostile_third_party_attestation_violations(
             (post_launch_verification.get("boundary_metadata") or {}).get("runtime_api_channel_hidden")
         ),
     }
+    # The three live mount/network checks `hostile_third_party_attestation_requirements()` has
+    # always published as required, and this function never enforced (SANDBOX-EVIDENCE-2). They
+    # are the evidence for what the launch argv only requested.
+    live_mount_network = dict(post_launch_verification.get("mount_network_state") or {})
+    live_network_policy = dict(live_mount_network.get("network_policy") or {})
+    required_live_fields["mount_network_state.artifact_write_blocked"] = bool(
+        (live_mount_network.get("artifact_write_blocked") or {}).get("verified")
+    )
+    required_live_fields["mount_network_state.host_path_access_blocked"] = bool(
+        (live_mount_network.get("host_path_access_blocked") or {}).get("verified")
+    )
+    required_live_fields["mount_network_state.network_policy.deny_by_default_outbound"] = bool(
+        (live_network_policy.get("deny_by_default_outbound") or {}).get("verified")
+    )
     for field_name, satisfied in required_live_fields.items():
         if not satisfied:
             violations.append(f"post_launch_verification.{field_name}")

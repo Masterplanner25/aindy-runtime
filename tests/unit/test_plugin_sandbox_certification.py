@@ -572,7 +572,7 @@ def test_strong_runner_certification_tier_requires_verified_launch_attestation()
     assert "post_launch_verification.worker_instance_id" in uncertified["missing_tier_requirements"]
     assert "verified.backend_identity" in uncertified["missing_tier_requirements"]
     assert "hardening_controls.active_controls" in uncertified["missing_tier_requirements"]
-    assert "verified.read_only_plugin_mount" in uncertified["missing_tier_requirements"]
+    assert "launch_attestation.requested_in_argv.read_only_plugin_mount" in uncertified["missing_tier_requirements"]
     assert "post_launch_verification.status" in uncertified["missing_tier_requirements"]
     assert "post_launch_verified.mount_network_state.artifact_write_blocked" in uncertified["missing_tier_requirements"]
     assert {
@@ -625,14 +625,17 @@ def test_strong_runner_certification_tier_granted_only_with_verified_strong_evid
                 "status": "launch-observed",
                 "backend_identity": {"verified": True},
                 "runtime_identity": {"verified": True},
-                "mount_mode": {"verified": True},
-                "resource_limit_mode": {"verified": True},
+                # SANDBOX-EVIDENCE-2: what the real strong runner reports. The argv only REQUESTS
+                # the mount and limits; the live probe below is the evidence.
+                "mount_mode": {"requested_in_argv": True, "verified": False},
+                "resource_limit_mode": {"requested_in_argv": True, "verified": False},
                 "hardening_profiles": {
-                    "verified_controls": [
+                    "requested_controls_in_argv": [
                         "read_only_plugin_mount",
                         "launcher_network_deny_default",
                         "launcher_host_path_denial",
                     ],
+                    "verified_controls": [],
                 },
                 "assurance_properties": {
                     "active": {
@@ -646,10 +649,14 @@ def test_strong_runner_certification_tier_granted_only_with_verified_strong_evid
                     "verified": {
                         "boundary_type": True,
                         "process_separation_model": True,
-                        "mount_mediation_model": True,
-                        "network_mediation_model": True,
+                        "mount_mediation_model": False,
+                        "network_mediation_model": False,
                         "runtime_identity_model": True,
                         "session_verification_model": True,
+                    },
+                    "requested_in_argv": {
+                        "mount_mediation_model": True,
+                        "network_mediation_model": True,
                     },
                 },
             },
@@ -860,14 +867,17 @@ def test_strong_runner_validation_layer_reports_passed_assurance_checks():
                 "status": "launch-observed",
                 "backend_identity": {"verified": True},
                 "runtime_identity": {"verified": True},
-                "mount_mode": {"verified": True},
-                "resource_limit_mode": {"verified": True},
+                # SANDBOX-EVIDENCE-2: what the real strong runner reports. The argv only REQUESTS
+                # the mount and limits; the live probe below is the evidence.
+                "mount_mode": {"requested_in_argv": True, "verified": False},
+                "resource_limit_mode": {"requested_in_argv": True, "verified": False},
                 "hardening_profiles": {
-                    "verified_controls": [
+                    "requested_controls_in_argv": [
                         "read_only_plugin_mount",
                         "launcher_network_deny_default",
                         "launcher_host_path_denial",
                     ],
+                    "verified_controls": [],
                 },
                 "assurance_properties": {
                     "active": {
@@ -881,10 +891,14 @@ def test_strong_runner_validation_layer_reports_passed_assurance_checks():
                     "verified": {
                         "boundary_type": True,
                         "process_separation_model": True,
-                        "mount_mediation_model": True,
-                        "network_mediation_model": True,
+                        "mount_mediation_model": False,
+                        "network_mediation_model": False,
                         "runtime_identity_model": True,
                         "session_verification_model": True,
+                    },
+                    "requested_in_argv": {
+                        "mount_mediation_model": True,
+                        "network_mediation_model": True,
                     },
                 },
             },
@@ -1384,3 +1398,51 @@ class TestContainerSandboxCertificationCrossPlatform:
         )
         assert profile["tier_status"] == "not_certified_for_runner"
         assert f"verified.{field_name}" in profile["missing_tier_requirements"]
+
+
+def _certified_strong_inputs():
+    """The granted-tier fixture above, rebuilt so the two tests below can each remove one leg."""
+    import copy
+    import inspect
+
+    src = inspect.getsource(test_strong_runner_certification_tier_granted_only_with_verified_strong_evidence)
+    assert "requested_in_argv" in src  # the fixture is the honest shape
+    captured = {}
+    from AINDY.platform_layer import sandbox_certification as sc
+
+    real = sc.sandbox_certification_profile
+
+    def _spy(**kw):
+        captured.update(copy.deepcopy(kw))
+        return real(**kw)
+
+    sc.sandbox_certification_profile = _spy
+    try:
+        test_strong_runner_certification_tier_granted_only_with_verified_strong_evidence()
+    finally:
+        sc.sandbox_certification_profile = real
+    return captured
+
+
+def test_strong_certification_needs_the_live_mount_probe_not_just_argv():
+    """SANDBOX-EVIDENCE-2: a mount requested in argv with no live artifact-write evidence is not
+    certified. Before, the runner reported `verified: True` from its own argv."""
+    from AINDY.platform_layer.sandbox_certification import sandbox_certification_profile
+
+    kw = _certified_strong_inputs()
+    kw["post_launch_verification"]["verified_fields"].remove("mount_network_state.artifact_write_blocked")
+    profile = sandbox_certification_profile(**kw)
+    assert profile["certification_tier"] is None
+    assert "post_launch_verified.mount_network_state.artifact_write_blocked" in profile["missing_tier_requirements"]
+    checks = {c["check_id"]: c["status"] for c in profile["validation_layers"]["runner_assurance"]["checks"]}
+    assert checks["verified_hardening_profile_state"] == "failed"
+
+
+def test_strong_certification_needs_the_mount_requested_in_argv():
+    from AINDY.platform_layer.sandbox_certification import sandbox_certification_profile
+
+    kw = _certified_strong_inputs()
+    kw["runner_metadata"]["launch_attestation"]["mount_mode"]["requested_in_argv"] = False
+    profile = sandbox_certification_profile(**kw)
+    assert profile["certification_tier"] is None
+    assert "launch_attestation.requested_in_argv.mount_mode" in profile["missing_tier_requirements"]

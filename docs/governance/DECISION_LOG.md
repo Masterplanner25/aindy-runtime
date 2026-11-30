@@ -2575,3 +2575,18 @@ The route was the last memory route that reached the DAO directly, so a similari
 
 **Related Docs**
 - `TECH_DEBT.md` `ROUTE-EFFECT-BYPASS-1`; `docs/runtime/SYSCALL_REFERENCE.md` → `sys.v1.memory.similar`; DEC-128
+
+### DEC-143
+**Status:** `accepted` (2026-11-30 — `SANDBOX-EVIDENCE-2`; the owner chose "record + fix attestation" after the planned live probe turned out to have no launcher to probe)
+
+**Decision — The strong runner's launch attestation never reports a field `verified` from its own launch argv. The argv-derived fields (`mount_mode`, `writable_temp`, `host_path_access`, `network_mode`, `resource_limit_mode`, the hardening controls, and the `mount_mediation_model` / `network_mediation_model` assurance properties) are reported as `requested_in_argv`, with `verified: false` and `verified_by: post-launch-probe`. Strong certification and its validation layer check "requested" for them and keep requiring the post-launch probe's live mount/network results. Hostile third-party admission accepts "requested" and now ENFORCES the three live results its published requirements always listed (artifact writes blocked, host paths blocked, outbound denied by default).**
+
+**Why**
+The planned evidence step was a live `/proc` probe of the strong runner on the app server. It cannot run: the `aindy-sandbox-vm` launcher does not exist anywhere (not in this repo, not published, not on the server; `MACOS_CONTAINER_POLICY.md` already said so). Meanwhile the attestation said `verified: True` for a read-only mount and a deny-default network because its own argv contained `--mount-readonly` and `--network-deny-default`: catalogue variant 7 (the check reads its own input), emitted at runtime. And hostile admission used that field as its only mount evidence, while the three live checks it published as required were never enforced.
+
+**Cost, stated:** none for any running deployment, because no launcher exists. When one does, a strong worker must pass the live mount/network probe to be certified or admitted; the argv no longer stands in for it. **Residual:** the hard resource limits have no live probe field, so they remain an argv request (reported as such), not evidence.
+
+**Declined:** recording only (the attestation would keep emitting a false `verified`). Running the containerized escape suite on the server instead (CI already runs it on every tag; it does not touch the strong tier). Building the launcher (C3-scale work, a scope decision of its own). Changing the containerized runner's attestation (its argv is backed by the 17-test escape suite, which exercises the container behaviourally on every release tag).
+
+**Related Docs**
+- `TECH_DEBT.md` `SANDBOX-EVIDENCE-2`; `docs/runtime/SANDBOX_CONTRACT.md` §4 coverage gaps; `docs/governance/TRUSTING_A_GREEN_CHECK.md` variant 7

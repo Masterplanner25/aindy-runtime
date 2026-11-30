@@ -184,6 +184,21 @@ def _verified_attestation_fields(launch_attestation: dict[str, Any]) -> set[str]
     return verified
 
 
+# SANDBOX-EVIDENCE-2: the strong runner reports these from its own launch argv as
+# `requested_in_argv`, never `verified`. Certification checks that they were requested; the
+# boundary they describe is proven by the post-launch live evidence fields, required separately.
+_STRONG_ARGV_REQUESTED_FIELDS = ("mount_mode", "resource_limit_mode")
+_STRONG_ARGV_REQUESTED_ASSURANCE = ("mount_mediation_model", "network_mediation_model")
+
+
+def _requested_attestation_fields(launch_attestation: dict[str, Any]) -> set[str]:
+    return {
+        name
+        for name in _STRONG_ARGV_REQUESTED_FIELDS
+        if bool((launch_attestation.get(name) or {}).get("requested_in_argv"))
+    }
+
+
 def _runner_certification_tier(
     *,
     runner_type: str,
@@ -230,12 +245,16 @@ def _runner_certification_tier(
         missing = []
         live_verified_fields = set(post_launch_verification.get("verified_fields") or [])
         active_controls = set((metadata.get("hardening_controls") or {}).get("active_controls") or [])
-        verified_controls = set(
-            ((launch_attestation.get("hardening_profiles") or {}).get("verified_controls") or [])
-        )
         assurance_properties = dict(metadata.get("assurance_properties") or {})
         active_assurance_properties = dict((launch_attestation.get("assurance_properties") or {}).get("active") or {})
         verified_assurance_properties = dict((launch_attestation.get("assurance_properties") or {}).get("verified") or {})
+        requested_assurance_properties = dict(
+            (launch_attestation.get("assurance_properties") or {}).get("requested_in_argv") or {}
+        )
+        requested_fields = _requested_attestation_fields(launch_attestation)
+        requested_controls = set(
+            ((launch_attestation.get("hardening_profiles") or {}).get("requested_controls_in_argv") or [])
+        )
         if str((support_levels.get("strong_sandbox") or {}).get("support") or "") != "supported":
             missing.append("platform_support.strong_sandbox")
         if assurance_class != "strong-sandbox-tier":
@@ -255,7 +274,10 @@ def _runner_certification_tier(
                 missing.append(f"assurance_properties.{key}")
             if str(active_assurance_properties.get(key) or "") != expected:
                 missing.append(f"launch_attestation.assurance_properties.active.{key}")
-            if not bool(verified_assurance_properties.get(key)):
+            if key in _STRONG_ARGV_REQUESTED_ASSURANCE:
+                if not bool(requested_assurance_properties.get(key)):
+                    missing.append(f"launch_attestation.assurance_properties.requested_in_argv.{key}")
+            elif not bool(verified_assurance_properties.get(key)):
                 missing.append(f"launch_attestation.assurance_properties.verified.{key}")
         if str(post_launch_verification.get("status") or "") != "passed":
             missing.append("post_launch_verification.status")
@@ -275,11 +297,14 @@ def _runner_certification_tier(
             "sandbox_runtime_limits",
         }.issubset(active_controls):
             missing.append("hardening_controls.active_controls")
-        if "read_only_plugin_mount" not in verified_controls:
-            missing.append("verified.read_only_plugin_mount")
-        for field_name in ("backend_identity", "runtime_identity", "mount_mode", "resource_limit_mode"):
+        if "read_only_plugin_mount" not in requested_controls:
+            missing.append("launch_attestation.requested_in_argv.read_only_plugin_mount")
+        for field_name in ("backend_identity", "runtime_identity"):
             if field_name not in verified_fields:
                 missing.append(f"verified.{field_name}")
+        for field_name in _STRONG_ARGV_REQUESTED_FIELDS:
+            if field_name not in requested_fields:
+                missing.append(f"launch_attestation.requested_in_argv.{field_name}")
         if not missing:
             return CERTIFICATION_TIER_STRONG_SANDBOX, []
         return None, missing
@@ -421,8 +446,8 @@ def sandbox_certification_contract() -> dict[str, Any]:
                 },
                 {
                     "id": "verified_hardening_profile_state",
-                    "verification_mode": "active_controls_and_launch_verified_attestation",
-                    "expected_outcome": "strong sandbox hardening controls are active and at least the read-only plugin mount is launch-verified",
+                    "verification_mode": "active_controls_launch_request_and_post_launch_probe",
+                    "expected_outcome": "strong sandbox hardening controls are active, the read-only plugin mount was requested at launch, and the post-launch probe saw artifact writes blocked",
                 },
                 {
                     "id": "verified_stronger_isolation_reporting",
@@ -431,13 +456,13 @@ def sandbox_certification_contract() -> dict[str, Any]:
                 },
                 {
                     "id": "verified_resource_limit_mode",
-                    "verification_mode": "launch_verified_attestation",
-                    "expected_outcome": "strong sandbox hard limits are active and launch-verified",
+                    "verification_mode": "launch_request",
+                    "expected_outcome": "strong sandbox hard limits are active and requested of the launcher; no live probe observes them",
                 },
                 {
                     "id": "verified_strong_boundary_properties",
-                    "verification_mode": "runner_contract_and_launch_verified_attestation",
-                    "expected_outcome": "the runner proves dedicated-vm, launcher-mediated mount/network, pinned sandbox runtime, and post-launch session verification properties that container-grade evidence cannot satisfy",
+                    "verification_mode": "runner_contract_launch_request_and_attestation",
+                    "expected_outcome": "the runner reports dedicated-vm, pinned sandbox runtime and post-launch session verification properties, and requested launcher-mediated mount/network (verified by the live mount/network probe)",
                 },
                 {
                     "id": "live_session_continuity",
@@ -484,13 +509,16 @@ def _assurance_validation_profile(
     resource_limits = dict(metadata.get("resource_limits") or {})
     hardening_controls = dict(metadata.get("hardening_controls") or {})
     active_controls = set(hardening_controls.get("active_controls") or [])
-    verified_controls = set(
-        ((launch_attestation.get("hardening_profiles") or {}).get("verified_controls") or [])
-    )
     live_verified_fields = set(post_launch_verification.get("verified_fields") or [])
     assurance_properties = dict(metadata.get("assurance_properties") or {})
     active_assurance_properties = dict((launch_attestation.get("assurance_properties") or {}).get("active") or {})
     verified_assurance_properties = dict((launch_attestation.get("assurance_properties") or {}).get("verified") or {})
+    requested_assurance_properties = dict(
+        (launch_attestation.get("assurance_properties") or {}).get("requested_in_argv") or {}
+    )
+    requested_controls = set(
+        ((launch_attestation.get("hardening_profiles") or {}).get("requested_controls_in_argv") or [])
+    )
     support_levels = dict(
         ((platform_matrix.get("current_environment") or {}).get("support_levels") or {})
     )
@@ -587,7 +615,21 @@ def _assurance_validation_profile(
             str((support_levels.get("strong_sandbox") or {}).get("support") or "")
             == "supported"
         )
-        read_only_mount_verified = "read_only_plugin_mount" in verified_controls
+        # SANDBOX-EVIDENCE-2: the read-only mount is REQUESTED in the launch argv and VERIFIED by
+        # the post-launch probe's artifact-write check; argv alone is never evidence.
+        read_only_mount_verified = (
+            "read_only_plugin_mount" in requested_controls
+            and "mount_network_state.artifact_write_blocked" in live_verified_fields
+        )
+        strong_limits_requested = bool(
+            (launch_attestation.get("resource_limit_mode") or {}).get("requested_in_argv")
+        )
+
+        def _strong_property_ok(key: str) -> bool:
+            if key in _STRONG_ARGV_REQUESTED_ASSURANCE:
+                return bool(requested_assurance_properties.get(key))
+            return bool(verified_assurance_properties.get(key))
+
         required_active_controls = {
             "dedicated_vm_boundary",
             "read_only_plugin_mount",
@@ -646,7 +688,7 @@ def _assurance_validation_profile(
                     else "failed"
                 ),
                 detail=(
-                    "strong sandbox hardening controls are active and read-only plugin mount is launch-verified"
+                    "strong sandbox hardening controls are active; the read-only plugin mount was requested at launch and the live probe saw artifact writes blocked"
                     if required_active_controls.issubset(active_controls) and read_only_mount_verified
                     else "strong sandbox hardening controls or read-only mount verification are incomplete"
                 ),
@@ -671,14 +713,14 @@ def _assurance_validation_profile(
                 status=(
                     "passed"
                     if resource_limits.get("enforcement") == "sandbox-runtime-hard-limits"
-                    and bool((launch_attestation.get("resource_limit_mode") or {}).get("verified"))
+                    and strong_limits_requested
                     else "failed"
                 ),
                 detail=(
-                    "strong sandbox hard resource-limit mode is active and verified"
+                    "strong sandbox hard resource limits are active and were requested of the launcher (no live probe observes them)"
                     if resource_limits.get("enforcement") == "sandbox-runtime-hard-limits"
-                    and bool((launch_attestation.get("resource_limit_mode") or {}).get("verified"))
-                    else "strong sandbox hard resource-limit mode is not fully verified"
+                    and strong_limits_requested
+                    else "strong sandbox hard resource limits were not requested of the launcher"
                 ),
             ),
             _check_result(
@@ -688,7 +730,7 @@ def _assurance_validation_profile(
                     if all(
                         str(assurance_properties.get(key) or "") == expected
                         and str(active_assurance_properties.get(key) or "") == expected
-                        and bool(verified_assurance_properties.get(key))
+                        and _strong_property_ok(key)
                         for key, expected in STRONG_SANDBOX_REQUIRED_ASSURANCE_PROPERTIES.items()
                     )
                     else "failed"
@@ -698,7 +740,7 @@ def _assurance_validation_profile(
                     if all(
                         str(assurance_properties.get(key) or "") == expected
                         and str(active_assurance_properties.get(key) or "") == expected
-                        and bool(verified_assurance_properties.get(key))
+                        and _strong_property_ok(key)
                         for key, expected in STRONG_SANDBOX_REQUIRED_ASSURANCE_PROPERTIES.items()
                     )
                     else "strong sandbox runner did not verify the VM-only assurance properties required to distinguish it from container-grade isolation"

@@ -506,7 +506,15 @@ def test_strong_runner_reports_post_launch_verification(monkeypatch, tmp_path, c
     assert snapshot["runner"]["assurance_properties"]["boundary_type"] == "dedicated-vm-sandbox"
     assert snapshot["runner"]["assurance_properties"]["network_mediation_model"] == "sandbox-launcher-deny-default"
     assert snapshot["runner"]["launch_attestation"]["assurance_properties"]["active"]["boundary_type"] == "dedicated-vm-sandbox"
-    assert snapshot["runner"]["launch_attestation"]["assurance_properties"]["verified"]["network_mediation_model"] is True
+    # SANDBOX-EVIDENCE-2: the launch argv is a request, never verification of itself.
+    launch = snapshot["runner"]["launch_attestation"]
+    assert launch["assurance_properties"]["verified"]["network_mediation_model"] is False
+    assert launch["assurance_properties"]["requested_in_argv"]["network_mediation_model"] is True
+    for field in ("mount_mode", "writable_temp", "host_path_access", "network_mode", "resource_limit_mode"):
+        assert launch[field]["verified"] is False, field
+        assert launch[field]["requested_in_argv"] is True, field
+    assert launch["hardening_profiles"]["verified_controls"] == []
+    assert "read_only_plugin_mount" in launch["hardening_profiles"]["requested_controls_in_argv"]
     assert snapshot["sandbox_attestation"]["post_launch_verification"]["status"] == "passed"
     assert snapshot["sandbox_attestation"]["post_launch_verification"]["worker_instance_id"] == "worker-fake-1"
     assert {
