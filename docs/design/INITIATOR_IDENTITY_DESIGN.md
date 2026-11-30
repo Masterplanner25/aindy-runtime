@@ -1,12 +1,17 @@
 ---
 title: "Initiator Identity — Design"
 api_version: "1.0"
-last_verified: "2026-09-17"
+last_verified: "2026-11-30"
 status: current
 owner: "platform-team"
 ---
 
 # `INITIATOR-IDENTITY-1` — an asserted acting subject beside the authenticated one — design
+
+**★ APPROVED 2026-11-30 (DEC-145): the four decisions in §5 are accepted. Still nothing built —
+the build starts when an inbound consumer serves people other than its operator (see the
+`TECH_DEBT.md` entry). An embedded consumer such as Claw, which calls `execute_tool` in process,
+is not reached by any §3 transport and must set `subject` itself.**
 
 **DESIGN ONLY — nothing shipped. Proposal under `AGENT_WORKING_RULES.md` §8 (a new identity
 field on the syscall context, with a rule about what it may touch).** The entry already states
@@ -97,7 +102,7 @@ as `AUTHORITY-VALUE-1`'s clamp).
 - **Not a column on `system_events` / `agent_runs`** — payload/metadata keys; a column is a
   schema bump for a label.
 
-## 5. Decisions this design asks for (`DEC-NNN` in the implementing PR)
+## 5. Decisions this design asks for — accepted as DEC-145 (2026-11-30)
 
 1. `SyscallContext.subject` — asserted, transport-set, `None` by default; `user_id` stays the
    authenticated owner of authorisation, ownership and memory.
