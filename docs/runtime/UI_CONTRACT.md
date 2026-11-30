@@ -1,6 +1,6 @@
 ---
 title: "Runtime → UI Contract"
-last_verified: "2026-11-10"
+last_verified: "2026-11-30"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -72,9 +72,12 @@ for unserved routes must be gated by a `false` flag.
 | Flag | Value | Notes |
 |---|---|---|
 | `OPERATOR_SCHEDULER_STATUS` | `true` | Fixed 2026-06-04 |
-| `OPERATOR_FLOW_STRATEGIES` | `false` | OPER-DEFER-001: not yet served |
-| `OPERATOR_AUTOMATION_LOGS` | `false` | OPER-DEFER-002: lives in monolith |
-| `RIPPLETRACE_VIEWER` | `false` | RIPPLE-ROUTES-001: bare monolith path |
+| `OPERATOR_FLOW_STRATEGIES` | `true` | OPER-DEFER-001: closed 2026-06-15, `/platform/flows/strategies` served |
+| `OPERATOR_AUTOMATION_LOGS` | `true` | OPER-DEFER-002: closed 2026-06-15, `/automation/logs` served |
+
+`RIPPLETRACE_VIEWER` is gone (RIPPLE-ROUTES-001, 2026-11-30): the app-domain RippleTrace viewer
+became the runtime's **Trace Graph** page, which reads
+`/platform/observability/execution_graph/{trace_id}` and is always shown.
 
 ---
 
@@ -125,6 +128,7 @@ runtime-owned paths a UI kit may target:
 | Effects awaiting reconciliation | `/platform/effects/unknown`, `/platform/effects/{action_id}/resolve` | `effects_router.py` |
 | Admin | `/platform/admin/users`, `/platform/admin/agents` | `admin_router.py` |
 | Webhooks | `/platform/webhooks`, `/platform/webhooks/{subscription_id}` | `webhooks_router.py` |
+| Trace graph (RIPPLE-ROUTES-001; the runtime's causal graph, or the app's when registered) | `/platform/observability/execution_graph/{trace_id}` | `observability_router.py` |
 | Connected MCP apps (FR-66; the signed-in user's own, not an admin view) | `/auth/mcp-grants`, `/auth/mcp-grants/{grant_id}` | `mcp_grants_router.py` |
 | Tenant usage | `/platform/tenants/{tenant_id}/usage` | `platform_ops_router.py` |
 

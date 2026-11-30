@@ -4,7 +4,6 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "rea
 import ErrorBoundary, { RouteErrorBoundary } from "./components/shared/ErrorBoundary";
 import { AuthProvider, useAuth } from "@aindy/ui-kit";
 import { SystemProvider, useSystem } from "@aindy/ui-kit";
-import { FEATURE_FLAGS } from "./api/_routes.js";
 
 import LoginPage from "./components/platform/LoginPage";
 import NotAdmin from "./components/platform/NotAdmin";
@@ -17,7 +16,7 @@ const HealthDashboard = lazy(() => import("./components/platform/HealthDashboard
 const ExecutionConsole = lazy(() => import("./components/platform/ExecutionConsole"));
 const AgentApprovalInbox = lazy(() => import("./components/platform/AgentApprovalInbox"));
 const AgentRegistry = lazy(() => import("./components/platform/AgentRegistry"));
-const RippleTraceViewer = lazy(() => import("./components/platform/RippleTraceViewer"));
+const TraceViewer = lazy(() => import("./components/platform/TraceViewer"));
 const AdminUsersPanel = lazy(() => import("./components/platform/AdminUsersPanel"));
 // FR-21 — adopted from the app-side operator SPA; these two drive runtime-owned routes
 // (`/platform/webhooks*`, `/platform/queue/dead-letters*`) that this console did not expose.
@@ -57,9 +56,7 @@ function PlatformRoutes() {
           <Route path="/webhooks" element={platformRoute("Webhooks", <WebhooksPanel />)} />
           <Route path="/dead-letters" element={platformRoute("Dead-Letter Queue", <DeadLetterQueuePanel />)} />
           <Route path="/connected-apps" element={platformRoute("Connected Apps", <ConnectedAppsPanel />)} />
-          {FEATURE_FLAGS.RIPPLETRACE_VIEWER && (
-            <Route path="/trace" element={platformRoute("Trace", <RippleTraceViewer />)} />
-          )}
+          <Route path="/trace" element={platformRoute("Trace Graph", <TraceViewer />)} />
         </Route>
         <Route path="*" element={<Navigate to="/agent" replace />} />
       </Routes>

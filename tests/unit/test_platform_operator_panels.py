@@ -96,6 +96,7 @@ class TestTheSpaPointsAtRealRoutes:
         assert any(path.startswith("/platform/webhooks") for path in declared)
         assert any(path.startswith("/platform/queue/dead-letters") for path in declared)
         assert "/auth/mcp-grants" in declared
+        assert "/platform/observability/execution_graph/*" in declared  # RIPPLE-ROUTES-001
 
     def test_a_path_that_does_not_exist_is_absent(self, runtime_only_app):
         """Liveness control for the instrument — it must be able to say "not served"."""
@@ -121,6 +122,7 @@ class TestTheSpaPointsAtRealRoutes:
             ("DELETE", "/platform/queue/dead-letters/*"),
             ("GET", "/auth/mcp-grants"),
             ("DELETE", "/auth/mcp-grants/*"),
+            ("GET", "/platform/observability/execution_graph/*"),
         ):
             assert method in served.get(path, set()), (
                 f"{method} {path} is not served; that panel action would fail"
@@ -133,14 +135,14 @@ class TestThePanelsAreReachable:
     @pytest.mark.parametrize(
         ("route_path", "component"),
         [("/webhooks", "WebhooksPanel"), ("/dead-letters", "DeadLetterQueuePanel"),
-         ("/connected-apps", "ConnectedAppsPanel")],
+         ("/connected-apps", "ConnectedAppsPanel"), ("/trace", "TraceViewer")],
     )
     def test_the_route_is_declared(self, route_path, component):
         source = _APP_TSX.read_text(encoding="utf-8")
         assert f'path="{route_path}"' in source
         assert f"import(\"./components/platform/{component}\")" in source
 
-    @pytest.mark.parametrize("route_path", ["/webhooks", "/dead-letters", "/connected-apps"])
+    @pytest.mark.parametrize("route_path", ["/webhooks", "/dead-letters", "/connected-apps", "/trace"])
     def test_the_shell_offers_a_nav_entry(self, route_path):
         source = _SHELL_TSX.read_text(encoding="utf-8")
         assert f'to: "{route_path}"' in source, (
@@ -148,7 +150,7 @@ class TestThePanelsAreReachable:
             "panels in exactly that state before a later PR added navigation"
         )
 
-    @pytest.mark.parametrize("component", ["WebhooksPanel", "DeadLetterQueuePanel"])
+    @pytest.mark.parametrize("component", ["WebhooksPanel", "DeadLetterQueuePanel", "TraceViewer"])
     def test_the_panel_guards_on_admin(self, component):
         """Both surfaces are admin-only server-side; the UI must not imply otherwise."""
         source = (
@@ -156,3 +158,32 @@ class TestThePanelsAreReachable:
         ).read_text(encoding="utf-8")
         assert "AdminAccessRequired" in source
         assert "isAdmin" in source
+
+
+class TestTheTraceViewerIsRuntimeOwned:
+    """RIPPLE-ROUTES-001. The viewer was the app's RippleTrace page, copied in during the ui-kit
+    extraction: it called the app's `/rippletrace/{id}` without the `/apps` mount, so it 404'd, and
+    it was hidden behind a flag. It now reads the runtime's own execution graph."""
+
+    _VIEWER = _REPO / "platform" / "src" / "components" / "platform" / "TraceViewer.jsx"
+
+    def test_it_reads_the_runtime_route_not_the_app_one(self):
+        source = self._VIEWER.read_text(encoding="utf-8")
+        assert "getExecutionGraph" in source
+        assert "rippletrace.js" not in source
+        api_dir = _REPO / "platform" / "src" / "api"
+        assert not (api_dir / "rippletrace.js").exists(), "the app-domain client is gone"
+        operator = (api_dir / "operator.js").read_text(encoding="utf-8")
+        assert "RUNTIME_ROUTES.TRACE.EXECUTION_GRAPH" in operator
+
+    def test_no_app_domain_tab_survived(self):
+        source = self._VIEWER.read_text(encoding="utf-8")
+        for app_only in ("getDropPointNarrative", "getDropPointPrediction", "getCausalChain",
+                         "getLearningStats", "getDropPointRecommendation"):
+            assert app_only not in source, f"{app_only} is an app-domain call"
+
+    def test_it_is_no_longer_flag_hidden(self):
+        routes = _ROUTES_JS.read_text(encoding="utf-8")
+        assert "RIPPLETRACE_VIEWER" not in routes
+        shell = _SHELL_TSX.read_text(encoding="utf-8")
+        assert 'to: "/trace",        label: "Trace Graph",    icon: IconTrace,     runtime: true' in shell
