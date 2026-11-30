@@ -196,6 +196,34 @@ Semantic search over the user's memory nodes.
 
 ---
 
+### `sys.v1.memory.similar`
+
+Nearest memory nodes to a query by embedding similarity alone (DEC-142).
+
+**Stability:** experimental — **not** in the SDK rename guard, like `list` / `tree` / `trace`.
+
+**Capability:** `memory.read`. Declared `read_only` (DEC-128), so an MCP server may expose it when
+allowlisted.
+
+**Payload:**
+
+| Key | Type | Required | Description |
+|-----|------|----------|-------------|
+| `query` | string | yes | Text to embed and compare against. |
+| `limit` | int | no | Default: 5. |
+| `node_type` | string | no | Only nodes of this type. |
+| `min_similarity` | float | no | Drop results scoring below this (0..1). Default: 0.0. |
+
+**Returns:** `{nodes: [...], count: int}`; each node carries its `similarity`.
+
+**Semantics:** tenant-scoped to the caller. Pure vector similarity (`MemoryNodeDAO.find_similar`),
+**not** the hybrid recall `sys.v1.memory.search` runs (semantic, graph, recency, success and usage
+weights). Use `search` for "what is relevant", `similar` for "what is closest". The embedding is
+generated before the database is touched; if the embedding provider fails, the result is empty,
+not an error. `POST /memory/nodes/search` dispatches it.
+
+---
+
 ### `sys.v1.memory.list`
 
 List nodes at a MAS path, one level or recursive.

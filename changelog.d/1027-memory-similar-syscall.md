@@ -1,0 +1,8 @@
+### Added — `sys.v1.memory.similar`; `POST /memory/nodes/search` goes through the dispatcher (#1027)
+
+- **What was wrong:** `POST /memory/nodes/search` was the last memory route that called `MemoryNodeDAO` directly with the request's session. Its searches passed no tenant-isolation check, no quota accounting and no `syscall.executed` audit. It could not be routed through `sys.v1.memory.search`, which runs hybrid recall (semantic, graph, recency, success and usage weights) and takes no `node_type` or `min_similarity`: its results would have changed.
+- **Now:** the route dispatches a new syscall, **`sys.v1.memory.similar`** (DEC-142): pure embedding similarity, payload `query`, `limit`, `node_type`, `min_similarity`; capability `memory.read`; read-only; experimental (`stable=False`). The route's request and response are unchanged, and so are its results. The embedding is still generated before the database is touched.
+- **Reachable from:** `POST /platform/syscall` for a caller holding `memory.read` (as the other experimental `memory.read` syscalls are); the MCP server only when allowlisted; Nodus guests through `sys(...)`.
+- **Registry:** 24 syscalls; `SYSCALL_REGISTRY_MIN_COUNT` 23 → 24.
+- **Fixed alongside:** the memory routes' dispatch helper granted a capability guessed from the syscall's name. It now grants the capability the registry entry declares, which is the same for every existing route.
+- **What a green check means:** `test_memory_similar_syscall.py` calls the route through the real dispatcher (only the DAO and the embedding are stubbed) and asserts the call dispatched with `memory.read` and reached `find_similar` with the route's parameters; it fails against the old route. The bypass census now pins zero direct-DAO routes.

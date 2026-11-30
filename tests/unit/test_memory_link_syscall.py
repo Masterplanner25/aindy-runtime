@@ -117,7 +117,8 @@ def test_registry_floor_was_raised():
 
     assert len(SYSCALL_REGISTRY) >= SYSCALL_REGISTRY_MIN_COUNT
     # Raised to 24 when `memory.link` was added; DEC-022 removed `agent.list_recent_durations`
-    # (24 → 23), the one legitimate way the floor moves down. `link` itself is pinned above.
+    # (24 → 23), the one legitimate way the floor moves down; DEC-142 added `memory.similar`
+    # (23 → 24). `link` itself is pinned above.
     assert SYSCALL_REGISTRY_MIN_COUNT >= 23, "the floor must account for the new syscall"
 
 
@@ -254,13 +255,10 @@ def test_the_reference_doc_documents_it_and_does_not_overstate_it():
     )
 
 
-def test_only_the_search_route_still_bypasses():
-    """Was 2 after A+B; C leaves exactly one.
-
-    `search_similar_nodes` stays because it calls `dao.find_similar` with `min_similarity`,
-    which `sys.v1.memory.search` neither accepts nor uses — rewiring it would change search
-    semantics under cover of a mediation fix.
+def test_no_memory_route_bypasses_the_dispatcher():
+    """Was 2 after A+B and 1 after C; `sys.v1.memory.similar` (DEC-142) took the last one,
+    `POST /nodes/search`, without changing its search semantics.
     """
     source = ROUTER.read_text(encoding="utf-8")
 
-    assert len(re.findall(r"MemoryNodeDAO\(db\)", source)) == 1
+    assert len(re.findall(r"MemoryNodeDAO\(db\)", source)) == 0

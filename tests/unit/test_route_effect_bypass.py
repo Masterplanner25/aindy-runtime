@@ -5,8 +5,9 @@ session, so the effect passed **no capability check, no tenant-isolation check, 
 accounting and no effect ledger**. A scope decorator would not have helped: the effect never
 reached the chokepoint that reads scopes.
 
-Two are rewired here (`POST /nodes`, `POST /recall`). Two are not, for reasons that are
-asserted rather than left in a comment — see `test_remaining_direct_dao_calls_are_the_expected_two`.
+Two were rewired here (`POST /nodes`, `POST /recall`); `POST /links` followed with its own
+syscall (item C), and `POST /nodes/search` with `sys.v1.memory.similar` (DEC-142). None remain —
+see `test_no_direct_dao_route_remains`.
 
 ★ The sharp test is `test_caller_supplied_extra_survives_the_write`. `_handle_memory_write`
 hard-set `extra={"execution_unit_id": ...}`, discarding any caller `extra`. The route passes
@@ -140,6 +141,11 @@ def test_dispatch_helper_grants_least_privilege():
 
     assert _infer_dispatch_capability("sys.v1.memory.write") == "memory.write"
     assert _infer_dispatch_capability("sys.v1.memory.read") == "memory.read"
+    # The helper reads the entry's declared capability first (DEC-142): the name-based guess
+    # does not know the verb `similar`, and would have asked for a capability nothing declares.
+    source = ROUTER.read_text(encoding="utf-8")
+    helper = source[source.index("def _dispatch_memory") : source.index("def _mem_run_flow")]
+    assert "entry.capability" in helper
 
 
 def test_dispatch_helper_reuses_the_request_session():
@@ -171,22 +177,22 @@ def test_dispatch_helper_raises_rather_than_returning_an_error_body():
 # --------------------------------------------------------------------------------------
 
 
-def test_remaining_direct_dao_calls_are_the_expected_two():
-    """Pins which routes still bypass, and therefore what is left to do.
+def test_no_direct_dao_route_remains():
+    """Pins that every memory route now reaches the DAO through the dispatcher.
 
-    `create_link` was rewired by item C (`sys.v1.memory.link`). Only
-    `search_similar_nodes` remains: it calls `dao.find_similar` with `min_similarity`, which
-    `sys.v1.memory.search` neither accepts nor uses — it calls `dao.recall`. Rewiring that one
-    would change search *semantics* under cover of a mediation fix.
+    `create_link` was rewired by item C (`sys.v1.memory.link`). `search_similar_nodes` was the
+    last: it calls `find_similar` with `min_similarity`, which `sys.v1.memory.search` neither
+    accepts nor uses (it calls `dao.recall`), so it got its own syscall, `sys.v1.memory.similar`
+    (DEC-142), instead of a rewire that would have changed its results.
 
-    If this count drops, the remaining work landed. If it rises, a new bypass was introduced.
+    If this count rises, a new bypass was introduced.
     """
     source = ROUTER.read_text(encoding="utf-8")
     direct = len(re.findall(r"MemoryNodeDAO\(db\)", source))
 
-    assert direct == 1, (
-        f"expected exactly 1 remaining direct-DAO route (search_similar_nodes), "
-        f"found {direct}. A drop means the remaining work landed; a rise means a new bypass."
+    assert direct == 0, (
+        f"found {direct} direct-DAO construction(s) in memory_router.py; every memory route "
+        f"dispatches since DEC-142, so a new one is a new bypass."
     )
 
 

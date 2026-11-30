@@ -27,5 +27,7 @@ def test_count_runs_survives_the_removal():
 
 
 def test_floor_matches_the_static_registry():
-    assert SYSCALL_REGISTRY_MIN_COUNT == 23
+    # 24 since DEC-142 added `sys.v1.memory.similar`; what this pins is that the DEC-022 removal
+    # was not silently undone, which the two tests above check by name.
+    assert SYSCALL_REGISTRY_MIN_COUNT == 24
     assert len(SYSCALL_REGISTRY) >= SYSCALL_REGISTRY_MIN_COUNT

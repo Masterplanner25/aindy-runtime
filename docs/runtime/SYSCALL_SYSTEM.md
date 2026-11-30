@@ -433,7 +433,7 @@ ctx = child_context(parent_context, capabilities=["memory.read"])
 
 Core syscalls registered in `kernel/syscall_registry.py`; domain handlers registered at startup via `register_all_domain_handlers()` in `kernel/syscall_handlers.py`.
 
-The runtime's own registry holds these 23 entries. Read `GET /platform/syscalls` for what a running deployment has, including anything plugins add. Every entry declares an input schema; `event.emit` and `flow.run` declare no output schema.
+The runtime's own registry holds these 24 entries. Read `GET /platform/syscalls` for what a running deployment has, including anything plugins add. Every entry declares an input schema; `event.emit` and `flow.run` declare no output schema.
 
 | Syscall | Capability | Stable | Guarantee | Description |
 |---------|-----------|--------|-----------|-------------|
@@ -442,6 +442,7 @@ The runtime's own registry holds these 23 entries. Read `GET /platform/syscalls`
 | `sys.v1.memory.link` | `memory.link` | no | exactly-once | Link two memory nodes owned by the caller |
 | `sys.v1.memory.delete` | `memory.delete` | yes | at-least-once | Hard-delete a memory node owned by the caller |
 | `sys.v1.memory.search` | `memory.read` | yes | at-least-once | Semantic similarity search |
+| `sys.v1.memory.similar` | `memory.read` | no | at-least-once | Nearest nodes by embedding similarity alone (`node_type`, `min_similarity`) |
 | `sys.v1.memory.list` | `memory.read` | no | at-least-once | List nodes at a MAS path (one level) |
 | `sys.v1.memory.tree` | `memory.read` | no | at-least-once | Hierarchical tree from a MAS path |
 | `sys.v1.memory.trace` | `memory.read` | no | at-least-once | Causal chain from a node path |
