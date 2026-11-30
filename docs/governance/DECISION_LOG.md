@@ -2560,3 +2560,18 @@ Row 2's flip condition was a refused duplicate on a real stack, and it was met: 
 
 **Related Docs**
 - `TECH_DEBT.md` `FR-27`, `IDEM-11`, `IDEM-15`; `docs/runtime/IDEMPOTENCY_CONTRACT.md` → *Strict at-most-once under contention*; `docs/upgrades/SOAK_REGISTER.md` row 2; DEC-140
+
+### DEC-142
+**Status:** `accepted` (2026-11-30 — `ROUTE-EFFECT-BYPASS-1`, the last route; the owner chose "New syscall" over extending `sys.v1.memory.search` or accepting the bypass)
+
+**Decision — `POST /memory/nodes/search` dispatches a new syscall, `sys.v1.memory.similar`: read-only (DEC-128), capability `memory.read`, experimental (`stable=False`), payload `query` / `limit` / `node_type` / `min_similarity`, making the route's own `MemoryNodeDAO.find_similar` call with the embedding generated first. The route's request and response are unchanged. `_dispatch_memory` grants the registry entry's declared capability, falling back to the name-based guess only for an unregistered name.**
+
+**Why**
+The route was the last memory route that reached the DAO directly, so a similarity search passed no tenant-isolation check, no quota accounting and no `syscall.executed` audit. It could not be pointed at `sys.v1.memory.search`, which runs hybrid recall (`dao.recall`) and takes neither `node_type` nor `min_similarity`: the rewire would have changed the route's results. A separate syscall keeps both searches honest about what they are.
+
+**Declined:** extending `sys.v1.memory.search` with the two fields and a mode switch (one stable name would then mean two different searches depending on a flag). Accepting the bypass (it was read-only and scope-gated, but the dispatcher's tenant check, quota and audit are the reason routes go through it). A dedicated capability (a read of the caller's own nodes is what `memory.read` already grants; `memory.link` earned its own because a graph edit is a different power from a node write).
+
+**Recorded, not changed:** `memory.read` is on the public dispatch surface, so `POST /platform/syscall` can reach `memory.similar`, exactly as it reaches the other experimental `memory.read` syscalls (`list`, `tree`, `trace`). MCP exposes it only when allowlisted. The registry floor moves 23 → 24.
+
+**Related Docs**
+- `TECH_DEBT.md` `ROUTE-EFFECT-BYPASS-1`; `docs/runtime/SYSCALL_REFERENCE.md` → `sys.v1.memory.similar`; DEC-128

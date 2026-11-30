@@ -687,6 +687,52 @@ def _handle_memory_search(payload: dict, context: SyscallContext) -> dict:
             db.close()
 
 
+def _handle_memory_similar(payload: dict, context: SyscallContext) -> dict:
+    """sys.v1.memory.similar — nearest memory nodes by embedding similarity alone (DEC-142).
+
+    Payload keys:
+        query          (str)   — required; text to embed and compare against
+        limit          (int)   — max results, default 5
+        node_type      (str)   — optional; only nodes of this type
+        min_similarity (float) — optional; drop results below this score (0..1), default 0.0
+
+    ROUTE-EFFECT-BYPASS-1, the last route. ``POST /memory/nodes/search`` called
+    ``MemoryNodeDAO.find_similar`` directly. ``sys.v1.memory.search`` could not take it over: that
+    syscall runs hybrid recall (``dao.recall``: semantic, graph, recency, success and usage
+    weights) and has no ``node_type`` or ``min_similarity``, so routing the endpoint through it
+    would have changed its results under cover of a mediation fix. This is pure vector
+    similarity, the same call the route made.
+
+    The embedding is generated BEFORE the session is touched (RT-MEMTXN-LEAK-1): the embedding
+    API is slow, and a session that has already queried holds a pooled connection across it. An
+    embedding failure degrades to a zero vector and an empty result, as the route always did.
+    """
+    from AINDY.db.dao.memory_node_dao import MemoryNodeDAO
+    from AINDY.memory.embedding_service import generate_query_embedding
+
+    query = payload.get("query")
+    if not isinstance(query, str):
+        raise ValueError("sys.v1.memory.similar requires 'query' (a string)")
+    limit = int(payload.get("limit") if payload.get("limit") is not None else 5)
+    node_type = payload.get("node_type") or None
+    min_similarity = float(payload.get("min_similarity") if payload.get("min_similarity") is not None else 0.0)
+
+    query_embedding = generate_query_embedding(query)
+    db, owns_session = _acquire_handler_db(context)
+    try:
+        nodes = MemoryNodeDAO(db).find_similar(
+            query_embedding=query_embedding,
+            limit=limit,
+            user_id=context.user_id,
+            node_type=node_type,
+            min_similarity=min_similarity,
+        )
+        return {"nodes": nodes, "count": len(nodes)}
+    finally:
+        if owns_session:
+            db.close()
+
+
 def _handle_memory_list(payload: dict, context: SyscallContext) -> dict:
     """sys.v1.memory.list — list nodes at a MAS path (one level or recursive).
 
@@ -1655,6 +1701,27 @@ SYSCALL_REGISTRY["sys.v1.memory.search"] = SyscallEntry(
         "properties": {"nodes": {"type": "list"}, "count": {"type": "int"}},
     },
 )
+SYSCALL_REGISTRY["sys.v1.memory.similar"] = SyscallEntry(
+    read_only=True,  # DEC-128
+    handler=_handle_memory_similar,
+    capability="memory.read",
+    description="Nearest memory nodes by embedding similarity alone (no recall weighting).",
+    input_schema={
+        "required": ["query"],
+        "properties": {
+            "query": {"type": "string"},
+            "limit": {"type": "int"},
+            "node_type": {"type": "string"},
+            "min_similarity": {"type": "float"},
+        },
+    },
+    output_schema={
+        "required": ["nodes", "count"],
+        "properties": {"nodes": {"type": "list"}, "count": {"type": "int"}},
+    },
+    # Experimental (DEC-142): the name is not pinned in the SDK rename guard, like list/tree/trace.
+    stable=False,
+)
 SYSCALL_REGISTRY["sys.v1.memory.list"] = SyscallEntry(
     read_only=True,  # DEC-128
     handler=_handle_memory_list,
@@ -2141,6 +2208,7 @@ def get_registered_syscalls() -> list[str]:
 # PR that deliberately removes an entry, citing its DEC-NNN (DEC-022 removed
 # `sys.v1.agent.list_recent_durations`, 24 → 23) — a lowered floor with no removal
 # beside it is the lost-registration case this constant exists to catch.
-SYSCALL_REGISTRY_MIN_COUNT: int = 23
+# 23 → 24: `sys.v1.memory.similar` (DEC-142).
+SYSCALL_REGISTRY_MIN_COUNT: int = 24
 
 

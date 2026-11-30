@@ -13192,7 +13192,7 @@ audit trail appears to prove and what was actually enforced.
 
 ## ROUTE-EFFECT-BYPASS-1 — four memory routes reach effects without the dispatcher
 
-**Status: CLOSED (2026-08-16)** — A+B (#460) and C (#461) shipped; D (scope enforcement on the router) landed as `HTTP-SCOPE-GAP-1` D (#462). `POST /nodes/search` still calls the DAO directly, pinned by `test_memory_link_syscall.py::test_only_the_search_route_still_bypasses`. *(Header corrected 2026-11-29.)*
+**Status: CLOSED (2026-08-16)** — A+B (#460) and C (#461) shipped; D (scope enforcement on the router) landed as `HTTP-SCOPE-GAP-1` D (#462). *(Header corrected 2026-11-29.)* **2026-11-30:** the last bypass, `POST /nodes/search`, now dispatches `sys.v1.memory.similar` (DEC-142, #1027); no memory route constructs a DAO, pinned by `test_route_effect_bypass.py::test_no_direct_dao_route_remains`.
 
 **Was:** OPEN — P1. A+B DONE (#460), C DONE (#461); D remains. Scoped 2026-08-16 against
 `main`, split out of `HTTP-SCOPE-GAP-1` because

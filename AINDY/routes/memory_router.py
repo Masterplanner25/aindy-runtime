@@ -81,13 +81,19 @@ def _dispatch_memory(name: str, payload: dict, *, db, current_user) -> dict:
     # (`payload.get(...)`), so the None is dropped rather than sent.
     payload = {key: value for key, value in payload.items() if value is not None}
 
+    from AINDY.kernel.syscall_registry import SYSCALL_REGISTRY
+
     user_id = str(current_user["sub"])
+    # The capability the syscall itself declares, not a blanket grant — the same least-privilege
+    # rule the SDK dispatch surface applies (SDK-SYSCALL-GRANT-1). Read from the registry entry:
+    # a name-based guess fails for a verb it does not know (`memory.similar` guessed as
+    # "memory.similar", which the entry does not declare, so the dispatcher refused it).
+    entry = SYSCALL_REGISTRY.get(name)
+    capability = entry.capability if entry is not None else _infer_dispatch_capability(name)
     ctx = SyscallContext(
         execution_unit_id="",
         user_id=user_id,
-        # The capability the syscall itself declares, not a blanket grant — same
-        # least-privilege derivation the SDK dispatch surface uses (SDK-SYSCALL-GRANT-1).
-        capabilities=[_infer_dispatch_capability(name)],
+        capabilities=[capability],
         trace_id="",
         metadata={"_db": db},
     )
@@ -521,20 +527,21 @@ async def search_similar_nodes(
     _scope: None = _REQUIRE_MEMORY_READ,
 ):
     def handler(ctx):
-        from AINDY.memory.embedding_service import generate_query_embedding
-        from AINDY.db.dao.memory_node_dao import MemoryNodeDAO
-
-        # RT-MEMTXN-LEAK-1 — the embedding (slow API call) is generated before any DB query
-        # here, so the session isn't holding a pooled connection open across it.
-        query_embedding = generate_query_embedding(body.query)
-        dao = MemoryNodeDAO(db)
-        results = dao.find_similar(
-            query_embedding=query_embedding,
-            limit=body.limit,
-            user_id=str(current_user["sub"]),
-            node_type=body.node_type,
-            min_similarity=body.min_similarity,
-        )
+        # ROUTE-EFFECT-BYPASS-1, the last route (DEC-142) — dispatch instead of calling the DAO.
+        # `sys.v1.memory.similar` makes the same `find_similar` call with the same four
+        # parameters (embedding first, RT-MEMTXN-LEAK-1), so results are unchanged; the route
+        # gains the dispatcher's tenant check, quota accounting and `syscall.executed` audit.
+        results = _dispatch_memory(
+            "sys.v1.memory.similar",
+            {
+                "query": body.query,
+                "limit": body.limit,
+                "node_type": body.node_type,
+                "min_similarity": body.min_similarity,
+            },
+            db=db,
+            current_user=current_user,
+        ).get("nodes", [])
         return {
             "query": body.query,
             "results": results,
