@@ -144,13 +144,50 @@ def rotate_signing_key(new_key: str) -> bool:
 # shorter passwords, which now gets a 400.
 MIN_PASSWORD_LENGTH = 8
 
+# bcrypt reads at most 72 bytes of a password. Up to bcrypt 4.x the rest was dropped
+# silently; bcrypt 5 raises ``ValueError`` instead. Two rules follow, and both matter:
+#
+# * A password being SET (register, change, reset) over 72 UTF-8 bytes is refused with a
+#   400, because bytes past 72 would never be checked. Measured in bytes, not characters: a
+#   non-ASCII password reaches the limit in fewer characters.
+# * Hashing and verifying feed bcrypt the first 72 UTF-8 bytes, exactly what bcrypt 4 did.
+#   That keeps every stored hash valid: an account registered before the limit with a longer
+#   password holds a hash of its first 72 bytes and still logs in with the full password.
+#   Refusing a long password at LOGIN would lock that user out, and on bcrypt 5 an
+#   untruncated verify would answer them with a 500. ``hash_password`` must never raise
+#   either: registration hashes the raw submitted password for timing equalisation before
+#   any validation runs.
+MAX_PASSWORD_BYTES = 72
+
+
+def _bcrypt_secret(password: str) -> bytes:
+    """The bytes bcrypt actually reads: the first 72 of the UTF-8 encoding."""
+    return password.encode("utf-8")[:MAX_PASSWORD_BYTES]
+
+
+def check_new_password(password: str, *, subject: str = "Password") -> None:
+    """Raise 400 if a password being SET is outside the policy. Never call on login."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{subject} must be at least {MIN_PASSWORD_LENGTH} characters",
+        )
+    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"{subject} must be at most {MAX_PASSWORD_BYTES} bytes "
+                "(UTF-8; non-ASCII characters take 2-4 bytes each)"
+            ),
+        )
+
 
 def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
+    return pwd_context.hash(_bcrypt_secret(password))
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return pwd_context.verify(plain, hashed)
+    return pwd_context.verify(_bcrypt_secret(plain), hashed)
 
 
 # ── JWT utilities ───────────────────────────────────────────────────────────
@@ -342,11 +379,7 @@ def reset_password_with_token(*, token: str, new_password: str, db: Session):
 
     claims = verify_password_reset_token(token)
 
-    if len(new_password) < MIN_PASSWORD_LENGTH:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters",
-        )
+    check_new_password(new_password)
 
     user_uuid = parse_user_id(claims.get("sub"))
     user = db.query(User).filter(User.id == user_uuid).first() if user_uuid else None
@@ -796,11 +829,7 @@ def register_user(email: str, password: str, username: str | None, db: Session):
     """
     from AINDY.db.models.user import User
 
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters",
-        )
+    check_new_password(password)
 
     existing = db.query(User).filter(User.email == email).first()
     if existing:
@@ -875,11 +904,7 @@ def change_user_password(
         raise HTTPException(status_code=403, detail="Account is disabled")
     if not verify_password(current_password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Current password is incorrect")
-    if len(new_password) < MIN_PASSWORD_LENGTH:
-        raise HTTPException(
-            status_code=400,
-            detail=f"New password must be at least {MIN_PASSWORD_LENGTH} characters",
-        )
+    check_new_password(new_password, subject="New password")
     if verify_password(new_password, user.hashed_password):
         raise HTTPException(
             status_code=400,

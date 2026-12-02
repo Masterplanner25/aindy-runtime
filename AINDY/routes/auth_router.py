@@ -28,7 +28,7 @@ from AINDY.schemas.auth_schemas import (
     VerifyEmailRequest,
 )
 from AINDY.services.auth_service import (
-    MIN_PASSWORD_LENGTH,
+    check_new_password,
     authenticate_user,
     bump_token_version,
     change_user_password,
@@ -85,11 +85,7 @@ def register(
         # Validate the password BEFORE the existence check. A 400 here describes the
         # submitted password, not the account, so it is not an enumeration signal — and
         # doing it first means a rejected request never reveals whether the address exists.
-        if len(body.password or "") < MIN_PASSWORD_LENGTH:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters",
-            )
+        check_new_password(body.password or "")
 
         existing = db.query(User).filter(User.email == email).first()
         if existing:

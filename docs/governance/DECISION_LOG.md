@@ -2633,3 +2633,16 @@ passlib 1.7.4 (2020) was the last release from the original project; the fork sh
 
 **Related Docs**
 - `pyproject.toml`, `AINDY/requirements.txt`; `changelog.d/1043-deps-batch-2026-12-02.md`
+
+### DEC-147
+**Status:** `accepted` (2026-12-02 — #1044; the owner approved building the bcrypt 5 item, proposed as "400 on all four paths". The build changed the login half after measuring, as recorded below.)
+
+**Decision — A password being SET (register, change, reset) over 72 UTF-8 bytes is refused with a 400. Hashing and verifying feed bcrypt the first 72 UTF-8 bytes, byte-exact with bcrypt 4's silent truncation, so login never refuses or raises on length. `bcrypt` moves 4.0.1 → 5.1.0. `check_new_password()` in `auth_service.py` is the one place the set-path rules live.**
+
+**Why**
+bcrypt 5 raises `ValueError` past 72 bytes where 4.x truncated (measured with passlib 1.9.5: on 4.0.1 an 80-byte password hashes and verifies; on 5.1.0 both raise). Accounts registered under bcrypt 4 with a longer password hold a hash of only their first 72 bytes and log in with the full password. The proposal refused long passwords at login too; that would have locked exactly those users out, so login truncates instead. Hashing must never raise either, because the closed-registration branch hashes the raw submitted password before validation, for timing equalisation. Refusing on set is the honest half: bytes past 72 were never checked.
+
+**Declined:** refusing at login (the lockout above). Pre-hashing with SHA-256 (`bcrypt_sha256`) to lift the limit (a new stored-hash format and a migration path, for passwords longer than 72 bytes that the runtime now simply refuses). Staying on bcrypt 4.0.1 (no advisory, but Dependabot's bump of it would pass CI and ship the lockout).
+
+**Related Docs**
+- `AINDY/services/auth_service.py` (`MAX_PASSWORD_BYTES`, `check_new_password`); `tests/unit/test_password_bcrypt_72_bytes.py`; `changelog.d/1044-bcrypt-72-byte-limit.md`; DEC-146
