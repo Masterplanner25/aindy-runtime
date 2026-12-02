@@ -144,7 +144,7 @@ unavailable, which is expected.
 
 ```bash
 # Register. Returns 202 with NO token: registration does not log you in.
-# Passwords must be at least 8 characters.
+# Passwords must be 8 characters to 72 bytes (UTF-8).
 curl -s -X POST http://localhost:8000/auth/register \
   -H "Content-Type: application/json" \
   -d '{"email": "admin@example.com", "password": "changeme1"}'
