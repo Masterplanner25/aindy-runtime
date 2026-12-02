@@ -1,0 +1,6 @@
+### Changed — passwords over 72 bytes are refused when set; bcrypt 5.1.0 (#1044)
+
+- **Register, password change and password reset now answer 400 for a new password over 72 UTF-8 bytes** (DEC-147). bcrypt reads only the first 72 bytes, so anything past that was silently ignored: two long passwords with the same first 72 bytes were interchangeable. The limit is in bytes; non-ASCII characters take 2–4 bytes each, so 25 CJK characters (75 bytes) are refused. A downstream form that allowed longer passwords now gets a 400 with that reason.
+- **Login is unchanged, and no stored password is invalidated.** An account registered earlier with a password over 72 bytes holds a hash of its first 72 bytes and keeps logging in with the full password: hashing and verifying feed bcrypt the first 72 bytes, exactly as bcrypt 4 did.
+- **bcrypt 4.0.1 → 5.1.0.** bcrypt 5 raises on input over 72 bytes instead of truncating. Bumped without the truncation above, it would have turned every long-password login into a 500 and locked those accounts out. Your own code that calls `bcrypt` directly with long input needs the same truncation.
+- **Install:** bcrypt 5.1.0 publishes no macOS Intel (x86-64) wheels. On that platform pip builds it from source and needs a Rust toolchain. The Docker image, Linux, Windows and Apple Silicon are unaffected.
