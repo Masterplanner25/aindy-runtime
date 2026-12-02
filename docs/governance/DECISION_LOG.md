@@ -2618,3 +2618,18 @@ The entry's trigger, "an inbound-driven consumer ships", fired in name with Claw
 
 **Related Docs**
 - `TECH_DEBT.md` `INITIATOR-IDENTITY-1`; `docs/design/INITIATOR_IDENTITY_DESIGN.md`; DEC-036, DEC-099
+
+### DEC-146
+**Status:** `accepted` (2026-12-02 — Dependabot #1035, batched in #1043; the owner chose "include it")
+
+**Decision — The runtime takes `passlib==1.9.5`, accepting the libpass fork (notypecheck/passlib) as passlib's successor under the original PyPI name. Its only use stays `CryptContext(schemes=["bcrypt"], deprecated="auto")` in `services/auth_service.py`, with `bcrypt==4.0.1` unchanged.**
+
+**Why**
+passlib 1.7.4 (2020) was the last release from the original project; the fork shipped 1.7.5–1.9.4 as `libpass` and 1.9.5 under `passlib`. A Dependabot bump was the first sign that the package behind an auth dependency had changed hands, so the change was checked before it was taken: 1.9.5 is trusted-published from `notypecheck/passlib`'s `publish.yml` (PyPI provenance read back), and with AINDY's own `pwd_context` a 1.7.4 hash verifies under 1.9.5, a wrong password is refused, `needs_update()` is `False` (no rehash on login), and a 1.9.5 hash verifies under 1.7.4 (rollback is safe).
+
+**Declined:** holding the bump for a separate review (the verification above is that review; the remaining risk is trusting a new maintainer, which holding does not reduce). Staying on 1.7.4 with a Dependabot ignore (it freezes an unmaintained auth dependency and keeps blocking `bcrypt` past 4.0.1).
+
+**Recorded:** a future `bcrypt` upgrade is now possible but not done here. bcrypt 5 raises on passwords over 72 bytes, so that bump needs its own look at the register and password-change paths.
+
+**Related Docs**
+- `pyproject.toml`, `AINDY/requirements.txt`; `changelog.d/1043-deps-batch-2026-12-02.md`
