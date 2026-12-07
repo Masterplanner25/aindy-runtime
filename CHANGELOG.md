@@ -4,6 +4,92 @@
 
 _Nothing yet._
 
+## 2.44.0 — 2026-12-07
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.44.0.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). Dependency and platform UI changes; no ui-kit
+or aindy-sdk release.
+
+- **Security: upgrade promptly.** nodus-lang 6.1.0 → 6.4.0 carries upstream security fixes GHSA-6qxw-vwfr-mxqv,
+  GHSA-q4rf-c4xg-8hf5 (critical) and GHSA-23q4-82vg-4x2v. Every earlier runtime release carries an affected
+  nodus-lang.
+- **`AINDY_TOOL_IDEMPOTENCY_STRICT` defaults ON (DEC-148).** Where the tool gate is engaged on PostgreSQL, a
+  concurrent duplicate of an `EXACTLY_ONCE` tool call waits for the first and replays its result. `=0` opts out.
+  `AINDY_TOOL_IDEMPOTENCY` (the tool gate itself) is still off by default.
+- **Passwords over 72 UTF-8 bytes are refused when set** (register, change, reset → 400; DEC-147). Login is
+  unchanged and no stored password is invalidated. bcrypt 4.0.1 → 5.1.0 (no macOS Intel wheels: builds from source
+  there). passlib 1.9.5 is the libpass fork (DEC-146).
+- **New experimental syscall `sys.v1.memory.similar`** (DEC-142); registry 24, floor 24. **Trace Graph page** in the
+  operator console (DEC-144). Strong-sandbox attestation reports argv as requested, not verified (DEC-143).
+
+### Changed — strict idempotency is the default on the tool seam (#1045)
+
+- **Read before upgrading:** `AINDY_TOOL_IDEMPOTENCY_STRICT` now defaults ON (DEC-148). On PostgreSQL, where the tool gate is engaged (`AINDY_TOOL_IDEMPOTENCY` on with an `EXACTLY_ONCE` tool and a `run_id`, or a durable run), a second caller racing the same tool call now **waits** for the first to finish (up to `AINDY_TOOL_IDEMPOTENCY_STRICT_WAIT_SECONDS`, default 60 s) and replays its result, where before it ran the tool a second time. To keep the old behaviour, set `AINDY_TOOL_IDEMPOTENCY_STRICT=0`. A deployment that leaves `AINDY_TOOL_IDEMPOTENCY` off (the default) sees no change.
+- **Why it was wrong:** with the default off, an `EXACTLY_ONCE` tool held only for sequential duplicates. Measured on a real Telegram channel: 5 concurrent sends of one key delivered 5 messages. Claw ran strict mode on a production-shaped server for a week on 2.43.0: 111 sends, each one ledger row; no row left `pending`; no `degraded*` gate outcome.
+- **Cost:** each engaged tool call on PostgreSQL issues two more statements (`pg_try_advisory_lock`, `pg_advisory_unlock`) on a short-lived connection. A tool slower than the wait degrades and is counted `degraded_lock_timeout`; raise the wait if you have one.
+- **Unchanged:** SQLite (no advisory locks), `AT_MOST_ONCE` (always took the lock), and `AINDY_TOOL_IDEMPOTENCY` itself, which stays default off.
+- **What a green check means:** `test_work_budget.py` now records the tool path's strict lock as two statements per effect and per replay. The base-gate tool contention soak sets strict to `0` explicitly instead of relying on the default.
+
+### Changed — nodus-lang 6.4.0, a security release (#1046)
+
+- **Read before upgrading: upgrade promptly.** nodus-lang 6.1.0 → 6.4.0. Upstream 6.2.0 and 6.3.0 are security releases: GHSA-6qxw-vwfr-mxqv, GHSA-q4rf-c4xg-8hf5 (critical) and GHSA-23q4-82vg-4x2v. Every earlier runtime release carries an affected nodus-lang. 6.4.0 adds follow-up fixes.
+- **Not additive upstream, for code that uses nodus directly:** an import that resolves outside the project root now fails. Code run through nodus's `nodus_execute` tool runs with only its caller's authority. `syscall(...)` with a `nil` or list payload now returns an error (pass `{}`). If your app embeds nodus itself, read nodus's 6.2.0–6.4.0 notes. AINDY's own guest paths were re-tested on 6.4.0.
+- Pinned at all four sites: `pyproject.toml`, `AINDY/requirements.txt`, and both `Install MCP extra` steps in `runtime-ci.yml`. nodus-mcp stays 0.1.6.
+
+### Changed — nodus-lang 6.0.2 (#1026)
+
+- **A guest workflow that raises is now recorded `failed` in the worker's workflow store, not left `running`** (nodus #1043). On 6.0.0 and 6.0.1 every raising workflow, including each one refused for a `worker:` with no dispatcher, left a `running` record under `NODUS_RUN_STATE_ROOT` with no error, and `nodus workflow cleanup` never cleared it. The runtime reads guest results from the worker's reply, not those statuses, so nothing behaved differently; the records only accumulated. Records already left `running` are not changed by the upgrade.
+- **Library functions that take a callback run compiled when another module calls them** (nodus #1050): measured 10x faster on a loop with a callback.
+- Not a security release. `nodus fmt` fixes in 6.0.2 (#1048, #1052: it deleted `@exactly_once` / `@retry` annotations and workflow parameters) do not reach the runtime, which never runs `fmt`. If you format your own `.nd` files with it, read nodus's 6.0.2 notes: a file it already rewrote must be repaired by hand.
+- Pinned at all four sites: `pyproject.toml`, `AINDY/requirements.txt`, and both `Install MCP extra` steps in `runtime-ci.yml`.
+
+### Added — `sys.v1.memory.similar`; `POST /memory/nodes/search` goes through the dispatcher (#1027)
+
+- **What was wrong:** `POST /memory/nodes/search` was the last memory route that called `MemoryNodeDAO` directly with the request's session. Its searches passed no tenant-isolation check, no quota accounting and no `syscall.executed` audit. It could not be routed through `sys.v1.memory.search`, which runs hybrid recall (semantic, graph, recency, success and usage weights) and takes no `node_type` or `min_similarity`: its results would have changed.
+- **Now:** the route dispatches a new syscall, **`sys.v1.memory.similar`** (DEC-142): pure embedding similarity, payload `query`, `limit`, `node_type`, `min_similarity`; capability `memory.read`; read-only; experimental (`stable=False`). The route's request and response are unchanged, and so are its results. The embedding is still generated before the database is touched.
+- **Reachable from:** `POST /platform/syscall` for a caller holding `memory.read` (as the other experimental `memory.read` syscalls are); the MCP server only when allowlisted; Nodus guests through `sys(...)`.
+- **Registry:** 24 syscalls; `SYSCALL_REGISTRY_MIN_COUNT` 23 → 24.
+- **Fixed alongside:** the memory routes' dispatch helper granted a capability guessed from the syscall's name. It now grants the capability the registry entry declares, which is the same for every existing route.
+- **What a green check means:** `test_memory_similar_syscall.py` calls the route through the real dispatcher (only the DAO and the embedding are stubbed) and asserts the call dispatched with `memory.read` and reached `find_similar` with the route's parameters; it fails against the old route. The bypass census now pins zero direct-DAO routes.
+
+### Fixed — the strong sandbox runner no longer reports its own launch arguments as verified (#1028)
+
+- **What was wrong:** the `strong_sandbox_vm` runner's launch attestation reported `verified: true` for a read-only mount, host-path denial, deny-default network and hard resource limits because its own launch argv contained the flags that ask for them. That is a claim about what the runtime asked the launcher for, not what the launcher did. Hostile third-party admission used it as its only mount evidence, and never enforced the three live probe results (artifact writes blocked, host paths blocked, outbound denied by default) that `hostile_third_party_attestation_requirements()` publishes as required.
+- **Now (DEC-143):** those fields are reported as `requested_in_argv`, with `verified: false` and `verified_by: post-launch-probe`; `hardening_profiles.verified_controls` is empty and the requests are in `requested_controls_in_argv`. Strong certification checks that the controls were requested and still requires the post-launch probe's live mount/network results. Hostile admission accepts the request and now enforces the three live results.
+- **Who is affected:** nobody running today. The `aindy-sandbox-vm` launcher the strong runner needs does not exist, so no deployment can select `strong_sandbox_vm` successfully or reach `strong-sandbox-certified` / `hostile-third-party`. If you read the strong runner's `launch_attestation` from `/platform` endpoints, the argv-derived fields now say `requested_in_argv` instead of `verified`.
+- **Still a request, stated:** the hard resource limits have no live probe field, so they are reported as requested, not verified.
+- **Unchanged:** the containerized (OCI) runner's attestation, which the 17-test sandbox-escape suite exercises behaviourally on every release tag.
+- **What a green check means:** `test_strong_certification_needs_the_live_mount_probe_not_just_argv` and `test_hostile_admission_live_evidence.py` fail against the old code (mutation-checked).
+
+### Changed — the operator console's RippleTrace page is now a working Trace Graph page (#1030)
+
+- **What was wrong:** the platform SPA's RippleTrace page called `GET /rippletrace/{trace_id}`, which nothing serves: the app's route is mounted at `/apps/rippletrace/{trace_id}`, and a runtime-only deployment has no rippletrace app at all. The page was hidden behind a feature flag (`RIPPLE-ROUTES-001`) on the belief that the runtime had no per-trace route; it has one, `GET /platform/observability/execution_graph/{trace_id}`.
+- **Now:** the page is **Trace Graph** (`/platform/trace`, in the nav). It reads the runtime's own execution graph: the runtime's causal graph, or the app's richer graph when the app has registered it. It shows the graph, the trace summary, insights (when the app provides them) and a node inspector. The app-only tabs (narrative, predictions, recommendations, causal chain) are removed; the app keeps its own full RippleTrace viewer.
+- **Ships with the wheel:** the SPA is prebuilt into the package, so this reaches a container only with a runtime release and the Dockerfile pin.
+- **What a green check means:** `test_platform_operator_panels.py` now asserts the trace route is declared, served with GET, routed, in the nav and admin-guarded; a typo in the path fails it (mutation-checked).
+
+### Changed — dependency batch 2026-12-02 (#1043)
+
+- **passlib 1.7.4 → 1.9.5, and the project behind the name changed** (DEC-146). The PyPI name `passlib` now publishes the libpass fork (notypecheck/passlib); 1.7.4 had been unmaintained since 2020. The runtime uses it only for bcrypt password hashing (`bcrypt==4.0.1` unchanged). Existing hashes verify, nothing is rehashed on login, and a 1.9.5 hash still verifies under 1.7.4, so rolling back is safe. If your own code imports `passlib` beyond `CryptContext`, read the fork's changelog: it requires Python ≥3.11.
+- fastapi 0.162.0 → 0.165.0 (configurable form-parsing limits), httpx 0.28.1 → 0.29.0 (requires Python ≥3.10), cloudpickle 3.1.2 → 3.1.3, python-dotenv 1.2.3 → 1.2.4 (empty-value parsing fixes).
+- Platform UI: vite 8.3.8 → 8.4.0, react-router-dom 7.18.6 → 7.18.7, recharts 3.11.0 → 3.11.2, postcss 8.5.33 → 8.5.34, @types/react 19.3.0 → 19.3.3. The UI reaches containers only with a release.
+- Native crate: cc 1.11.3 → 1.12.0 (build-time only).
+- No security fix in this batch; the security change in this PR is nodus-lang 6.1.0.
+
+### Changed — nodus-lang 6.1.0, a security release (#1043)
+
+- **nodus-lang 6.0.2 → 6.1.0.** Upstream security fix: setting `allow_subprocess`, `allow_network` or `allow_env` on a VM *after* it was built changed the flag but left the real builtins (`subprocess_run`, the `http_*` builtins, `env_get`) installed. That reached `nodus serve` (since 5.10.0) and a workflow resume that runs on a derived child VM under a confined `NodusRuntime`.
+- **No known AINDY path is exposed.** The runtime passes all three flags to `NodusRuntime` at construction (`nodus_runtime_kwargs`), never assigns them afterwards, does not run `nodus serve`, and calls no nodus workflow resume. Upgrade anyway; it is defence in depth for the guest sandbox. If you run `nodus serve` yourself for code you didn't write, read nodus's 6.1.0 notes.
+- Pinned at all four sites: `pyproject.toml`, `AINDY/requirements.txt`, and both `Install MCP extra` steps in `runtime-ci.yml`. nodus-mcp stays 0.1.6.
+
+### Changed — passwords over 72 bytes are refused when set; bcrypt 5.1.0 (#1044)
+
+- **Register, password change and password reset now answer 400 for a new password over 72 UTF-8 bytes** (DEC-147). bcrypt reads only the first 72 bytes, so anything past that was silently ignored: two long passwords with the same first 72 bytes were interchangeable. The limit is in bytes; non-ASCII characters take 2–4 bytes each, so 25 CJK characters (75 bytes) are refused. A downstream form that allowed longer passwords now gets a 400 with that reason.
+- **Login is unchanged, and no stored password is invalidated.** An account registered earlier with a password over 72 bytes holds a hash of its first 72 bytes and keeps logging in with the full password: hashing and verifying feed bcrypt the first 72 bytes, exactly as bcrypt 4 did.
+- **bcrypt 4.0.1 → 5.1.0.** bcrypt 5 raises on input over 72 bytes instead of truncating. Bumped without the truncation above, it would have turned every long-password login into a 500 and locked those accounts out. Your own code that calls `bcrypt` directly with long input needs the same truncation.
+- **Install:** bcrypt 5.1.0 publishes no macOS Intel (x86-64) wheels. On that platform pip builds it from source and needs a Rust toolchain. The Docker image, Linux, Windows and Apple Silicon are unaffected.
+
+
 ## 2.43.0 — 2026-11-29
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.43.0.md`.
