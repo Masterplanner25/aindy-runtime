@@ -2845,6 +2845,42 @@ inside it:**
 **Schema:** ★ Alembic `0020` (`system_events.source` 32 → 128, FR-41) — a width, not a
 boundary. Boot Smoke installed the published wheel on attempt 1.
 
+## Entry 070 — 2026-12-07
+
+**Trigger:** `v2.44.0` release tag (`sandbox-escape-linux.yml`, run `47749116677`).
+**Commit:** `bbbb43d` (release PR #1047's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1`, **the same as Entries 061 to 069**.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 2 warnings in 8.86s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `47749116677`).
+
+**The boundary files moved, but only the strong runner's reporting changed.** `git diff v2.43.0..v2.44.0` touches
+`sandbox_runner.py` and `sandbox_certification.py` (#1028, DEC-143). The strong runner's launch attestation now
+reports argv-derived controls as `requested_in_argv` with `verified: false`. Certification and hostile admission now
+require the live post-launch probe results. No deployment can select that runner: its launcher does not exist
+(SANDBOX-LAUNCHER-1). The containerized (OCI) runner that this suite exercises is unchanged, and so are
+`plugin_host.py`, `tests/sandbox/` and `publish.yml`.
+
+**Near the boundary, recorded so nobody reads it as inside.** nodus-lang 6.1.0 → 6.4.0 (#1046) hardens the Nodus
+guest VM. That is the guest confinement layer (GUEST-CONFINE-1), not the certified container sandbox.
+`AINDY_TOOL_IDEMPOTENCY_STRICT` defaulting on (#1045, DEC-148) changes the effect ledger, not process isolation.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `bbbb43d`'s. No Dependabot alert was open on the day of the tag.
+
+**Publish (run `47749116665`):**
+- The `production` environment gate was passed.
+- The wheel read back from PyPI (sha256 `dc36b8965ab0145c…`) carries `Version: 2.44.0`, `Requires-Dist:
+  nodus-lang==6.4.0`, `bcrypt==5.1.0`, `passlib==1.9.5`, no `.nodus/` entry, and the tool-seam strict default
+  (`0`/`false`/`no`/`off` opt out).
+- Boot Smoke on the published wheel installed on **attempt 2** (PyPI's simple index lagged the JSON API, as in Entry
+  069).
+- The GitHub release is non-draft (04:37Z on 2026-12-07).
+
+---
+
 ## Entry 069 — 2026-11-30
 
 **Trigger:** `v2.43.0` release tag (`sandbox-escape-linux.yml`, run `46329663929`).
