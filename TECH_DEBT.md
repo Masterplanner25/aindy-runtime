@@ -7989,6 +7989,49 @@ precedent for closing this class of gap already exists in the same file.
 
 ---
 
+## GUEST-CONFINE-2 — the guest's three denials did not hold for code it passed to nodus's `nodus_execute` tool
+
+**Status: CLOSED (2026-12-07) — fixed by nodus-lang 6.4.0, pinned from runtime 2.44.0 (#1046);
+regression tests in `tests/unit/test_guest_confinement.py` (#this PR).** Every earlier runtime
+release is affected. Severity: **critical** for a deployment where anyone other than the operator
+can submit guest Nodus code (the execute routes, agent runs on the `nodus_vm` path, app flows that
+run user scripts). Upstream: GHSA-q4rf-c4xg-8hf5 (critical, nodus-lang `>=0.5.0,<6.3.0`).
+
+**What was wrong.** `GUEST-CONFINE-1` builds the guest VM with `allow_subprocess=False`,
+`allow_network=False`, `allow_env=False` and an explicit `allowed_paths`, and its tests prove a
+guest's own code is refused. But every guest also has nodus's `tool_call` builtin, and nodus
+registers its own tools in it, among them `nodus_execute`. Through nodus-lang 6.2.x that tool ran
+the code it was given on a **fresh** VM built with nodus's CLI defaults: all three allowed, no path
+jail. So `tool_call("nodus_execute", {"code": "<anything>"})` ran with authority the guest was
+denied. The guest could read the host environment (`SECRET_KEY`, `DATABASE_URL`, provider keys),
+start processes and open network connections, none of it through the dispatcher, the capability
+token, the effect ledger or the egress guard.
+
+**Measured 2026-12-07** on the worker's exact construction (`_environment_kwargs({})` +
+`_guest_project_root()`), nodus-lang 6.1.0: a direct `env_has("PATH")` was refused (`sandbox`); the
+same call passed to `nodus_execute` returned `true`. On 6.4.0 the inner program is refused with the
+caller's own `SandboxError`. The new tests fail 3/4 on 6.1.0 (on Windows the subprocess case got as
+far as trying to start the process) and pass on 6.4.0; the fourth is the control that ordinary code
+still runs.
+
+**Why it was missed, which is the part worth keeping.**
+- **The confinement was tested on the guest's own code only.** Every `test_guest_confinement.py`
+  assertion called the denied builtin directly. None asked whether a *sibling evaluator the guest
+  can reach* inherits the denials. A sandbox is the set of paths that can run code, not the VM
+  object the host built.
+- **The 6.1.0 assessment looked at the advisory's path, not the class.** #1043 recorded "no known
+  AINDY path is exposed" for 6.1.0's fix (flags set after construction) because AINDY sets them at
+  construction. True, and too narrow: the question to ask of a sandbox advisory is "where else does
+  a VM get built for guest code?", and this one was a day away.
+- **Nothing on our side lists nodus's own tools.** The runtime documents `call_tool` (its registry)
+  and never `tool_call` (nodus's), so the second registry inside the guest was invisible.
+
+**What remains.** Nothing for this entry. Defence in depth that was considered and not built:
+withholding nodus's `tool` builtin group from the guest (`extensions=`), since first-party guest
+code uses the runtime's `call_tool`, never nodus's `tool_call`. It would remove the whole surface
+rather than trust each upstream tool to derive its VM; not done here because it changes the guest
+surface and needs its own decision.
+
 ## AUTHORITY-VALUE-1 — CLOSED 2026-08-19, clamp on by default
 
 **The flip, and why the blocker turned out not to exist.**

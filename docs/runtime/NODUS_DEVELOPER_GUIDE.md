@@ -1,7 +1,7 @@
 ---
 title: "Nodus Developer Guide"
 api_version: "1.0"
-last_verified: "2026-09-20"
+last_verified: "2026-12-07"
 status: current
 owner: "platform-team"
 ---
@@ -53,6 +53,13 @@ an *arity* error, not a `SandboxError` — which looks like the guard is absent 
 Filesystem access is confined separately and was already: `allowed_paths` defaults to the working
 directory. Note the demonstrated escape that prompted this went *through subprocess*, which is not
 subject to the path check at all.
+
+**Code a script hands to nodus's own tools runs under the same denials** (`GUEST-CONFINE-2`).
+`tool_call("nodus_execute", {"code": ...})` reaches nodus's built-in evaluator, not the runtime's
+tool registry (that is `call_tool`). Through nodus-lang 6.2.x it ran the code with nodus's CLI
+defaults, so the three denials above did not apply to it. From runtime 2.44.0 (nodus-lang 6.4.0)
+the inner program inherits the caller's VM authority and is refused exactly as the script itself
+would be.
 
 **This is not a restriction you can lift from a script, and there is no env var for it.** A global
 switch would re-open the boundary for every run at once; per-execution environment declaration is
