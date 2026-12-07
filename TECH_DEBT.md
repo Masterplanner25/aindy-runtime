@@ -7992,7 +7992,7 @@ precedent for closing this class of gap already exists in the same file.
 ## GUEST-CONFINE-2 — the guest's three denials did not hold for code it passed to nodus's `nodus_execute` tool
 
 **Status: CLOSED (2026-12-07) — fixed by nodus-lang 6.4.0, pinned from runtime 2.44.0 (#1046);
-regression tests in `tests/unit/test_guest_confinement.py` (#this PR).** Every earlier runtime
+regression tests in `tests/unit/test_guest_confinement.py` (#1049).** Every earlier runtime
 release is affected. Severity: **critical** for a deployment where anyone other than the operator
 can submit guest Nodus code (the execute routes, agent runs on the `nodus_vm` path, app flows that
 run user scripts). Upstream: GHSA-q4rf-c4xg-8hf5 (critical, nodus-lang `>=0.5.0,<6.3.0`).
