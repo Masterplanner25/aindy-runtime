@@ -267,6 +267,76 @@ def test_the_strict_lock_costs_two_statements_per_effect(engine, monkeypatch):
     assert strict_replay - base_replay == STRICT_LOCK_BUDGET, (strict_replay, base_replay)
 
 
+def _register_tool_probe():
+    from AINDY.agents import tool_registry as tr
+
+    name = f"budget.tool_{uuid.uuid4().hex[:8]}"
+    runs: list[int] = []
+
+    def _fn(args, user_id, db):
+        runs.append(1)
+        return {"ok": True}
+
+    tr.register_tool(
+        name=name, risk="low", description="work-budget probe", capability="c",
+        required_capability="c", category="test", egress_scope="none",
+        execution_guarantee="EXACTLY_ONCE",
+    )(_fn)
+    return name, runs
+
+
+def _execute_tool_counted(engine, session_factory, name: str, run_id: str) -> dict:
+    import contextlib
+
+    from AINDY.agents import tool_registry as tr
+
+    db = session_factory()
+    try:
+        with patch("AINDY.agents.capability_service.check_tool_capability",
+                   return_value={"ok": True, "allowed_capabilities": [], "granted_tools": []}),              patch.object(tr, "queue_system_event", lambda **k: None),              patch("AINDY.platform_layer.secret_broker.capability_scope",
+                   lambda caps: contextlib.nullcontext()),              count_work(engine) as work:
+            out = tr.execute_tool(name, {"k": "v"}, "user-1", db, run_id=run_id, execution_token={"t": 1})
+    finally:
+        db.close()
+    assert out.get("success") is True, out
+    work.assert_saw_work()
+    return {"queries": work.queries, "locks": work.matching("advisory"), "out": out}
+
+
+def test_the_tool_strict_lock_costs_two_statements_per_effect(engine, testing_session_factory, monkeypatch):
+    """DEC-148 made the strict lock the default on the TOOL seam too, so an engaged EXACTLY_ONCE
+    tool on Postgres also takes and releases an advisory lock — the same two statements as the
+    syscall path, on a connection of their own — for a fresh effect and for a replay alike."""
+    from AINDY.agents import tool_registry as tr
+
+    name, runs = _register_tool_probe()
+    try:
+        monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY", "1")
+
+        monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY_STRICT", "0")
+        run_base = str(uuid.uuid4())
+        base = _execute_tool_counted(engine, testing_session_factory, name, run_base)
+        base_replay = _execute_tool_counted(engine, testing_session_factory, name, run_base)
+        assert base["locks"] == [] and base_replay["locks"] == [], "control: strict off takes no lock"
+        assert base_replay["out"].get("idempotent_replay") is True, "control: the base gate is engaged"
+
+        monkeypatch.delenv("AINDY_TOOL_IDEMPOTENCY_STRICT", raising=False)  # the default
+        run_strict = str(uuid.uuid4())
+        strict = _execute_tool_counted(engine, testing_session_factory, name, run_strict)
+        strict_replay = _execute_tool_counted(engine, testing_session_factory, name, run_strict)
+        print(f"[work-budget] tool EXACTLY_ONCE strict: {strict['queries']} queries "
+              f"(base {base['queries']}); replay {strict_replay['queries']} (base {base_replay['queries']})")
+
+        assert len(runs) == 2, "control: each replay must not re-run the tool"
+        assert len(strict["locks"]) == STRICT_LOCK_BUDGET, f"the default did not take the strict lock: {strict['locks']}"
+        assert len(strict_replay["locks"]) == STRICT_LOCK_BUDGET, strict_replay["locks"]
+        assert strict["queries"] - base["queries"] == STRICT_LOCK_BUDGET, (strict["queries"], base["queries"])
+        assert strict_replay["queries"] - base_replay["queries"] == STRICT_LOCK_BUDGET, (
+            strict_replay["queries"], base_replay["queries"])
+    finally:
+        tr.TOOL_REGISTRY.pop(name, None)
+
+
 def test_per_effect_work_does_not_grow_as_the_ledger_fills(engine, monkeypatch):
     monkeypatch.setenv("AINDY_SYSCALL_IDEMPOTENCY", "true")
     name, runs = _register_probe()
@@ -296,8 +366,9 @@ RECALL_TAG_QUERY_BUDGET = 3
 GATE_OVERHEAD_BUDGET = 5
 EFFECT_QUERY_BUDGET = 6
 REPLAY_QUERY_BUDGET = 1
-# The strict lock (default ON, DEC-141) adds two statements on its own connection to an effect and
-# to a replay: `pg_try_advisory_lock` and `pg_advisory_unlock`.
+# The strict lock (default ON on the syscall path, DEC-141, and the tool seam, DEC-148) adds two
+# statements on its own connection to an effect and to a replay: `pg_try_advisory_lock` and
+# `pg_advisory_unlock`.
 STRICT_LOCK_BUDGET = 2
 
 

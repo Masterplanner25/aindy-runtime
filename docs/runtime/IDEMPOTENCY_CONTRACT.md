@@ -313,7 +313,7 @@ handler runs exactly once per `action_id` under any contention width.
 - **Lock failure:** a lock that cannot be taken at all (the pool exhausted elsewhere) is counted
   `degraded_gate_error` and the call runs without the ledger, on both the syscall and the tool
   path; `AT_MOST_ONCE` refuses instead (DEC-089).
-- **Tool seam:** the same lock, behind `AINDY_TOOL_IDEMPOTENCY_STRICT` (`IDEM-13`, default 60 s wait).
+- **Tool seam:** the same lock, behind `AINDY_TOOL_IDEMPOTENCY_STRICT` (`IDEM-13`, default ON since DEC-148, 60 s wait).
   That flag is still default **off**; DEC-141 moved the syscall flag only.
 - **What the default costs:** a contending loser waits for the winner instead of running at once,
   and every engaged dispatch issues `pg_try_advisory_lock` + `pg_advisory_unlock` (two statements,
@@ -340,7 +340,7 @@ Design + measured prototype: `docs/design/FR27_ADVISORY_LOCK_DESIGN.md`.
 
 ### The same mode on the TOOL seam — `AINDY_TOOL_IDEMPOTENCY_STRICT` (IDEM-13)
 
-**Default-off, opt-in, PostgreSQL only.** Everything above describes the SYSCALL path. The tool
+**Default ON (DEC-148, 2026-12-07); `AINDY_TOOL_IDEMPOTENCY_STRICT=0` opts out. PostgreSQL only.** Everything above describes the SYSCALL path. The tool
 path (`execute_tool` → `resolve_effect_record`) reaches the same ledger and had none of it until
 2026-09-23: `FR-27` wired the lock into `syscall_dispatcher` alone. That mattered because the tool
 path is where a consumer's real effects are declared — a tool registered `EXACTLY_ONCE`, called
@@ -352,7 +352,7 @@ concurrent sends of ONE `message_key` delivered **five messages** against one le
 `tests/integration/test_soak_idempotency_strict_tool_idem13.py`: **8 of 8 callers ran the tool.**
 Not "sometimes twice" — every concurrent caller executes, because a `pending` row is not a claim.
 
-With `AINDY_TOOL_IDEMPOTENCY_STRICT=1` the tool path takes the same `acquire_effect_lock` on the
+With strict on (the default) the tool path takes the same `acquire_effect_lock` on the
 same dedicated connection, across `reserve → tool → complete`, and the same 8-way contention runs
 the tool **once** with 7 replays and `degraded 0`.
 
@@ -370,8 +370,10 @@ the tool **once** with 7 replays and `degraded 0`.
   enable the gate. `AINDY_TOOL_IDEMPOTENCY=1` (or a durable run) plus a tool declared
   `EXACTLY_ONCE` plus a `run_id` are still what turn the boundary on.
 
-Registry: `TECH_DEBT.md` `IDEM-13`. **Still default-off** — it ships with the mechanism proven and
-the flip unevidenced, per the standing rule that a capability ships off until a soak says otherwise.
+Registry: `TECH_DEBT.md` `IDEM-13`. **Default ON since DEC-148 (2026-12-07).** It shipped off on
+2026-09-23 and flipped after a real consumer ran it: Claw on the app server, strict on, a week of
+live sends with no `pending` row left behind and no `degraded*` (soak register row 9). Set
+`AINDY_TOOL_IDEMPOTENCY_STRICT=0` to restore the base gate, where a concurrent loser runs the tool.
 
 ---
 

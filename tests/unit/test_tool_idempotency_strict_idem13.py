@@ -6,7 +6,7 @@ contention every concurrent caller executed (measured on a real channel 2026-09-
 sends of one key → 5 delivered messages against 1 ledger row, `degraded` ×20).
 
 These cover the WIRING, on the same isolation the MEB-0 suite uses (`test_tool_idempotency.py`):
-the lock is asked for only when the flag is on, it is RELEASED on every exit — success, failure,
+the lock is asked for unless the flag is opted out (default ON, DEC-148), it is RELEASED on every exit — success, failure,
 and the replay early-return, which returns before the `finally` — and a timeout degrades and is
 COUNTED rather than blocking the tool. The contention OUTCOME on live PostgreSQL belongs beside
 FR-27's soak (`tests/integration/test_soak_idempotency_strict_fr27.py`), which already covers the
@@ -76,16 +76,22 @@ def _run(name):
 
 # ── the flag readers ─────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("raw,expected", [("1", True), ("true", True), ("ON", True),
-                                          ("", False), ("0", False), ("no", False)])
-def test_the_flag_is_off_unless_explicitly_set(monkeypatch, raw, expected):
+@pytest.mark.parametrize("raw,expected", [("1", True), ("true", True), ("ON", True), ("", True),
+                                          ("0", False), ("no", False), ("OFF", False), (" false ", False)])
+def test_the_flag_is_on_unless_explicitly_opted_out(monkeypatch, raw, expected):
+    """DEC-148: default ON; only 0/false/no/off opt out."""
     monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY_STRICT", raw)
     assert tr._tool_idempotency_strict_enabled() is expected
 
 
+def test_the_flag_defaults_on_when_unset(monkeypatch):
+    monkeypatch.delenv("AINDY_TOOL_IDEMPOTENCY_STRICT", raising=False)
+    assert tr._tool_idempotency_strict_enabled() is True
+
+
 def test_the_flag_is_read_at_call_time_not_import(monkeypatch):
     """An import-time env read is invisible to behavioural tests — the standing rule."""
-    monkeypatch.delenv("AINDY_TOOL_IDEMPOTENCY_STRICT", raising=False)
+    monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY_STRICT", "0")
     assert tr._tool_idempotency_strict_enabled() is False
     monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY_STRICT", "1")
     assert tr._tool_idempotency_strict_enabled() is True
@@ -105,14 +111,26 @@ def test_the_wait_ceiling_defaults_to_60_and_rejects_nonsense(monkeypatch):
 
 # ── the wiring ───────────────────────────────────────────────────────────────────────────
 
-def test_no_lock_is_taken_when_the_flag_is_off(monkeypatch):
-    monkeypatch.delenv("AINDY_TOOL_IDEMPOTENCY_STRICT", raising=False)
+def test_no_lock_is_taken_when_the_flag_is_opted_out(monkeypatch):
+    monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY_STRICT", "0")
     runs = []
     _register("t_off", runs)
     with _mocks() as m_lock:
         assert _run("t_off")["success"] is True
     m_lock.assert_not_called()
     assert runs, "the tool still runs; only the lock is absent"
+
+
+def test_the_lock_is_taken_by_default(monkeypatch):
+    """DEC-148: with the flag unset, an engaged EXACTLY_ONCE tool takes the strict lock."""
+    monkeypatch.delenv("AINDY_TOOL_IDEMPOTENCY_STRICT", raising=False)
+    lock = MagicMock(name="EffectLock")
+    runs = []
+    _register("t_default", runs)
+    with _mocks(lock_return=("acquired", lock)) as m_lock:
+        assert _run("t_default")["success"] is True
+    m_lock.assert_called_once()
+    lock.release.assert_called_once()
 
 
 def test_the_lock_is_taken_with_the_wait_ceiling_and_released_on_success(monkeypatch):

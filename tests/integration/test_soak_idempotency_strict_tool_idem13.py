@@ -113,7 +113,8 @@ def test_without_the_flag_concurrent_callers_degrade(monkeypatch, db_session,
     the assertion is `>= 1` because the contract permits N."""
     _require_postgres(db_session)
     monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY", "1")
-    monkeypatch.delenv("AINDY_TOOL_IDEMPOTENCY_STRICT", raising=False)
+    # The base gate, opted out explicitly: strict is the default since DEC-148.
+    monkeypatch.setenv("AINDY_TOOL_IDEMPOTENCY_STRICT", "0")
     name, runs = probe
 
     with metric_window("aindy_effect_gate_outcomes_total", labels={"outcome": "degraded"}) as deg:
