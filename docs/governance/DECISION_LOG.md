@@ -2646,3 +2646,20 @@ bcrypt 5 raises `ValueError` past 72 bytes where 4.x truncated (measured with pa
 
 **Related Docs**
 - `AINDY/services/auth_service.py` (`MAX_PASSWORD_BYTES`, `check_new_password`); `tests/unit/test_password_bcrypt_72_bytes.py`; `changelog.d/1044-bcrypt-72-byte-limit.md`; DEC-146
+
+### DEC-148
+**Status:** `accepted` (2026-12-07 — `IDEM-13`, soak register row 9; the owner approved the flip after the soak readout)
+
+**Decision — `AINDY_TOOL_IDEMPOTENCY_STRICT` defaults ON. Unset, empty or any value other than `0`/`false`/`no`/`off` takes the strict lock when the tool gate is engaged (`AINDY_TOOL_IDEMPOTENCY` on with an `EXACTLY_ONCE` tool and a `run_id`, or a durable run) on PostgreSQL; an explicit falsy value restores the base gate. Nothing else moves: the wait stays `AINDY_TOOL_IDEMPOTENCY_STRICT_WAIT_SECONDS` (default 60 s), SQLite still reports `unsupported` and behaves as before, `AT_MOST_ONCE` still forces the lock whatever the flag, and `AINDY_TOOL_IDEMPOTENCY` itself stays default off — this decision changes how a loser behaves where the gate is already on, never whether the gate is on.**
+
+**Why**
+The owner's rule (2026-11-29) was no flip without a real consumer exercising it. Claw ran strict on the app server from 2026-11-29, on runtime 2.43.0 (which carries the `IDEM-15` fix, #1017) from 2026-11-30 01:09Z. Readout 2026-12-07 03:18Z: 111 `success` ledger rows, every one a `claw.channel.send`; no `pending` row created after 2026-11-30 01:09Z (the only `pending` row is the known 11-29 pool-starvation probe); the gate counter `reserved=8` and nothing else — exactly the 8 rows created since the container's last start (2026-11-30 06:42Z, the config-reload restart that reset the counter), no `degraded*`. The contention half was measured on the same server before the window: live Telegram 3×3 delivered 3 messages with strict on and 9 with it off, and 25 concurrent sends of one key delivered once per key after #1017. With the default off, an `EXACTLY_ONCE` tool means "once unless two callers race", which is the measured failure this entry was filed for (5 concurrent sends → 5 messages).
+
+**Stated limit of the evidence:** the window's live traffic was light (about one send a day) and contained no concurrent duplicates. The readout shows strict mode is harmless in steady state on a real consumer; it does not add live contention evidence beyond the probes above.
+
+**Cost, stated:** a contending loser now WAITS for the winner (up to 60 s) where it used to run at once; an engaged tool call on PostgreSQL issues two more statements (`pg_try_advisory_lock`, `pg_advisory_unlock`) on a short-lived connection of its own, recorded in `tests/integration/test_work_budget.py` (`STRICT_LOCK_BUDGET`, shared with the syscall path).
+
+**Declined:** turning `AINDY_TOOL_IDEMPOTENCY` (the base tool gate) on in the same change (no consumer soak has asked for it, and it engages the ledger for every `EXACTLY_ONCE` tool). Lowering or raising the 60 s wait (nothing measured says it is wrong). Removing the flag (the opt-out is the escape hatch if the wait shows up in someone's latency).
+
+**Related Docs**
+- `TECH_DEBT.md` `IDEM-13`, `IDEM-15`, `SUBSTRATE-WITNESS-1`; `docs/runtime/IDEMPOTENCY_CONTRACT.md` → *The same mode on the TOOL seam*; `docs/upgrades/SOAK_REGISTER.md` row 9; DEC-140, DEC-141

@@ -129,7 +129,7 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | Failure looks like | a failed check on a useful run, where the memory it wrote was still worth keeping. Report it as an FR: that is the case against ever flipping this |
 | Flips | never automatically. The flag goes on for a window only after the reports read clean, and the default changes only by a new owner decision, because a wrong delete cannot be undone |
 
-### 9. `AINDY_TOOL_IDEMPOTENCY_STRICT=1` — `IDEM-13` (strict on the TOOL seam) — **status: on in Claw (app server) since 2026-11-29; `IDEM-15` fixed on `main` (#1017), unreleased**
+### 9. `AINDY_TOOL_IDEMPOTENCY_STRICT=1` — `IDEM-13` (strict on the TOOL seam) — **status: FLIPPED — default ON from the next release (DEC-148, 2026-12-07)**
 
 | | |
 |---|---|
@@ -142,6 +142,8 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | ★ `IDEM-15` fixed (#1017, 2026-11-29) | waiters no longer hold a connection: Claw 25-way → 5 deliveries with the fix mounted. **Claw runs released 2.42.0, without it**, until a release carries it — ordinary use is far below the old cliff, so the window still counts |
 | Baseline at the 18:13Z recreate (redeploy to `master`) | `effect_records`: 100 `success`, **1 `pending`** — `332446d5…`, 17:52Z, a deliberately pool-starved probe (40 sends vs pool 30), a key nothing retries. Every other row from before the window is a probe too. A `pending` row CREATED after 18:13Z is a finding |
 | Flips | after a release carries #1017, Claw adopts it, and the absence window reads clean; a new owner decision either way |
+| ★ READOUT (2026-12-07 03:18Z) — passed | Claw on 2.43.0 (carries #1017) from 2026-11-30 01:09Z. `effect_records`: 111 `success`, every row `claw.channel.send`; no `pending` row created after 01:09Z (only the known probe `332446d5…`). Gate counter `reserved=8`, nothing else — exactly the 8 rows created since the container's last start (06:42Z, the config-reload restart that reset the counter; the 12-02 "+2 rows vs +1 reserved" compared counts across that reset). No `degraded*`. Traffic was about one send a day (the daily brief), so the window shows steady-state harmlessness, not new live contention; contention rests on the 11-29 probes |
+| ★ FLIPPED (2026-12-07, DEC-148) | default ON from the next release; `AINDY_TOOL_IDEMPOTENCY_STRICT=0` opts out. Claw already sets it on, so its config needs no change |
 
 ---
 
@@ -158,4 +160,4 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | 5c | `AINDY_NEXT_ACTION_ACTING` | `INFINITY-RUNTIME-1` | — | — | — |
 | 6 | `AINDY_FLOW_FAN_OUT` | `FLOW-PARALLEL-1` | — | runtime soak (DEC-097) | ON 2026-10-04 |
 | 8 | `AINDY_VERIFY_FAILED_AUTO_UNDO` | `UNDO-COMPENSATORS-1` | — | — | — |
-| 9 | `AINDY_TOOL_IDEMPOTENCY_STRICT` | `IDEM-13` | Claw (app server), on since 2026-11-29 | live Telegram 3×3: 9 → 3; stub 25-way FAILED (21) → `IDEM-15` | — (`IDEM-15` first) |
+| 9 | `AINDY_TOOL_IDEMPOTENCY_STRICT` | `IDEM-13` | Claw (app server), on since 2026-11-29 | live Telegram 3×3: 9 → 3; stub 25-way FAILED (21) → `IDEM-15`, fixed #1017; readout 2026-12-07: 111 `success`, 0 new `pending`, `reserved` 8 = rows, 0 `degraded*` | next release (DEC-148) |

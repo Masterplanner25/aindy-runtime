@@ -10920,6 +10920,8 @@ first.
 
 ## IDEM-13 — the TOOL seam's `EXACTLY_ONCE` has no strict mode; under contention every concurrent caller delivers
 
+**Status: CLOSED (2026-12-07) — DEFAULT ON (DEC-148; unreleased until the next tag).** The Claw soak passed (readout 2026-12-07: 111 `success`, no `pending` row created after 2026-11-30 01:09Z, gate counter `reserved=8` matching the rows since the last restart, no `degraded*`; SOAK_REGISTER row 9). `AINDY_TOOL_IDEMPOTENCY_STRICT=0` opts out. **What remains:** nothing on this entry. The base tool gate (`AINDY_TOOL_IDEMPOTENCY`) is still default off, deliberately; the window's live traffic held no concurrent duplicates, so live-contention evidence is still the 11-29 probes.
+
 **★ 2026-11-29 — the real-consumer soak started (Claw on the app server, `[aindy] effects_strict`): live Telegram 3×3 → 3 messages (9 with strict off), and it found the flip's blocker, `IDEM-15` (strict degrades past ~16–25 concurrent calls: the lock shares the pool). The owner decided: no flip without a consumer exercising it.**
 
 **Status: OPEN — P1.** Filed 2026-09-23 from the `SUBSTRATE-WITNESS-1` soak (the numbers below are
@@ -15694,6 +15696,8 @@ read keys from it.** Decisions in the design §8.
 ---
 
 ## SUBSTRATE-WITNESS-1 — the substrate claim has no first-party consumer that exercises it
+
+**★ 2026-12-07 — the SOAK half is in.** Claw ran a week on the app server with strict on (2.43.0): 111 `success` rows, no `pending` row left behind, no `degraded*` (IDEM-13 readout; DEC-148 flipped the tool-seam strict default). **Still open for live concurrency:** the window's traffic was about one send a day and held no concurrent duplicate; the concurrent evidence is the 11-29 probes (live Telegram 3×3 → 3), not organic traffic.
 
 **Status: OPEN — P1, ★ WITNESSED 2026-09-21 (the recommended slice, built and run live).** Filed
 2026-08-17. Provenance: `claw-the-first-real-consumer.md` in `C:\codev\Claude Code research\docs\`

@@ -893,11 +893,21 @@ def _tool_idempotency_enabled() -> bool:
 
 
 def _tool_idempotency_strict_enabled() -> bool:
-    """IDEM-13 strict at-most-once on the TOOL seam. **Default OFF — opt-in.**
+    """IDEM-13 strict at-most-once on the TOOL seam. **Default ON since 2026-12-07 (DEC-148)** —
+    set ``AINDY_TOOL_IDEMPOTENCY_STRICT=0`` (or false/no/off) to opt out.
 
-    ``AINDY_TOOL_IDEMPOTENCY_STRICT=1`` (or true/yes/on) makes a concurrent-duplicate loser BLOCK
-    on the advisory lock until the winner finishes, then replay its result — instead of degrading
-    to AT_LEAST_ONCE and running the tool a second time.
+    On, a concurrent-duplicate loser BLOCKS on the advisory lock until the winner finishes, then
+    replays its result — instead of degrading to AT_LEAST_ONCE and running the tool a second time.
+    No effect unless the base tool gate is engaged (``AINDY_TOOL_IDEMPOTENCY`` on, an
+    ``EXACTLY_ONCE`` tool, PG backend); on SQLite the lock is unsupported and the gate behaves as
+    before.
+
+    ★ Why the default moved: a real consumer ran it. Claw on the app server, strict on, 2026-11-30
+    → 12-07: every send one `success` ledger row, no `pending` row left behind, the gate counter
+    `reserved` only (matching the rows exactly), no ``degraded*``. The contention half was measured
+    on the same server 2026-11-29 (IDEM-15, #1017): 25 concurrent sends of one key, one delivery.
+    Opt-out stays because a strict loser now WAITS (up to
+    ``AINDY_TOOL_IDEMPOTENCY_STRICT_WAIT_SECONDS``) where it used to run immediately.
 
     ★ Why this exists separately from ``AINDY_SYSCALL_IDEMPOTENCY_STRICT``: FR-27 built the lock
     and wired it into ``syscall_dispatcher`` only, so the path that carries the real effects —
@@ -908,7 +918,7 @@ def _tool_idempotency_strict_enabled() -> bool:
     Read at call time, never at import — an import-time env read is invisible to behavioural
     tests (the standing rule).
     """
-    return os.getenv("AINDY_TOOL_IDEMPOTENCY_STRICT", "").strip().lower() in {"1", "true", "yes", "on"}
+    return os.getenv("AINDY_TOOL_IDEMPOTENCY_STRICT", "").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _tool_idempotency_strict_wait_seconds() -> float:
