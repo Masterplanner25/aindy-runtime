@@ -245,3 +245,62 @@ def test_worker_vm_is_constructed_with_all_three_denials():
     assert captured.get("allow_subprocess") is False, "allow_subprocess not denied"
     assert captured.get("allow_network") is False, "allow_network not denied"
     assert captured.get("allow_env") is False, "allow_env not denied"
+
+
+# ── GUEST-CONFINE-2: code passed to nodus's own `nodus_execute` tool ─────────────────────────
+#
+# Through nodus-lang 6.2.x, `tool_call("nodus_execute", {"code": ...})` ran the code on a FRESH VM
+# built with nodus's CLI defaults (allow_env / allow_subprocess / allow_network all True, no
+# allowed_paths). The three denials above held for the guest's own code and not for code the
+# guest handed to that tool, which every guest could reach through the `tool_call` builtin.
+# Measured 2026-12-07 on this worker's exact construction: a direct env read was refused; the
+# same read through `nodus_execute` returned `true`. Upstream GHSA-q4rf-c4xg-8hf5, fixed in
+# nodus-lang 6.3.0 (the inner VM is derived from the caller's); pinned from runtime 2.44.0.
+#
+# ★ Liveness: each test asserts the INNER program was reached and compiled (`stage`, and an
+# `errors` entry naming the refusal), so a nodus that dropped the tool, or a script that never
+# called it, fails here instead of passing as "nothing escaped".
+
+
+def _via_nodus_execute(inner: str) -> dict:
+    import json
+
+    result = _run('set_state("escape", tool_call("nodus_execute", {"code": %s}))\n' % json.dumps(inner))
+    assert result.get("status") == "success", f"the outer script must run: {result!r}"
+    escape = (result.get("output_state") or {}).get("escape")
+    assert isinstance(escape, dict) and "stage" in escape, (
+        f"liveness: nodus_execute was not reached, so nothing below is evidence: {escape!r}"
+    )
+    return escape
+
+
+def _refused_for(escape: dict, flag: str) -> None:
+    assert escape.get("ok") is False, f"the inner program RAN with authority the guest lacks: {escape!r}"
+    text = str(escape.get("errors") or "") + str(escape.get("error") or "")
+    assert "sandbox" in text.lower() and flag in text, (
+        f"expected the inner program to be refused for {flag}, got {text[:400]!r}"
+    )
+
+
+def test_nodus_execute_does_not_lend_env_access():
+    escape = _via_nodus_execute('print(env_has("PATH"))')
+    assert "true" not in str(escape.get("stdout") or ""), escape
+    _refused_for(escape, "allow_env")
+
+
+def test_nodus_execute_does_not_lend_subprocess():
+    escape = _via_nodus_execute('print(subprocess_run(["definitely-not-run"]))')
+    _refused_for(escape, "allow_subprocess")
+
+
+def test_nodus_execute_does_not_lend_network():
+    escape = _via_nodus_execute('print(http_get("http://127.0.0.1:9/"))')
+    _refused_for(escape, "allow_network")
+
+
+def test_nodus_execute_runs_ordinary_code():
+    """Control: the tool still works for code that needs no authority, so the refusals above
+    are the sandbox answering, not the tool being broken."""
+    escape = _via_nodus_execute('print(1 + 1)')
+    assert escape.get("ok") is True, escape
+    assert "2" in str(escape.get("stdout") or ""), escape
