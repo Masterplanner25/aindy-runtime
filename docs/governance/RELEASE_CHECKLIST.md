@@ -1,6 +1,6 @@
 ---
 title: "Runtime Release Checklist"
-last_verified: "2026-11-04"
+last_verified: "2026-12-07"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -324,19 +324,32 @@ deployment that introduces TLS termination.
   A new gate is at its least proven when it is newest: `test_every_enforced_scope_is_held_by_an_ordinary_session`
   fails in CI if a gate an ordinary user cannot satisfy is added, but it says nothing about the
   keys an operator issued last year.
-- [ ] **★ If a first-party ecosystem pin moved, all THREE sites moved with it.**
+- [ ] **★ If a first-party ecosystem pin moved, all FOUR sites moved with it.**
 
   `nodus-lang` and `nodus-mcp` are declared in `pyproject.toml`, `AINDY/requirements.txt`, **and**
-  the `Install MCP extra` step in `runtime-ci.yml` — which installs those packages directly
-  rather than through the extra, so a constraint fixed in only the first two is silently
-  re-resolved by the third.
+  two steps in `runtime-ci.yml`: Runtime Contracts' `Install MCP extra` and Integration Tests'
+  `Install runtime dependencies and optional test packages` (added for FR-66 phase 2). Both
+  install those packages directly rather than through the extra, so a constraint fixed in only
+  the first two is silently re-resolved by them. (This item said "three sites" until 2026-12-07;
+  the fourth had been bumped by hand, by grep, since FR-66.)
 
   Two failures came from exactly this: #451 bumped `nodus-lang` in `pyproject.toml` only, so CI
   tested 4.1.0 for four months while the wheel required 4.2.0; and #468's bump to 5.0.0 was
   resolved back down by `nodus-mcp`'s `<5.0.0` cap installed in the third site.
 
   `tests/unit/test_dependency_pin_agreement.py` covers the first two sites and reports which
-  installed package forbids a pin. Check the workflow step by hand.
+  installed package forbids a pin. Check both workflow steps by hand:
+  `grep -n 'nodus-lang==' .github/workflows/runtime-ci.yml`.
+
+- [ ] **A pin that moved past a cap in a sibling library still installs beside it.**
+
+  A consumer installs the runtime next to the other Nodus libraries, and a cap in one of them
+  blocks the consumer even though our own CI resolves. 2.44.0 pins `bcrypt==5.1.0`; every
+  `nodus-auth` release up to 0.2.1 declared `bcrypt<5.0`, so Claw could not install 2.44.0 until
+  `nodus-auth` 0.3.0 lifted the cap (2026-12-07). When a pin on a widely shared package (bcrypt,
+  cryptography, pydantic, SQLAlchemy, httpx) moves, resolve a consumer's set:
+  `pip install --dry-run "aindy-runtime==X.Y.Z" nodus-auth nodus-memory nodus-session`. Fix the
+  cap upstream; don't pin the consumer around it.
 
 - [ ] **Adopting a new `nodus-lang` major requires a compatible `nodus-mcp` first.**
 
@@ -376,6 +389,13 @@ deployment that introduces TLS termination.
     runs"* — false on the affected pins, because `run_one` rebuilds the state the runtime owns
     and cannot reset a module global inside a dependency. **Upstream bugs invalidate downstream
     docstrings, and nothing greps for that.**
+
+  - **Read the advisory for its class, not for the entry point it names.** nodus's GHSA-q4rf
+    (fixed in 6.3.0) named `nodus_execute`, which the runtime never calls. Every guest could
+    still reach it through the `tool_call` builtin, and code given to it ran with nodus's CLI
+    defaults, outside the guest's three denials (`GUEST-CONFINE-2`, GHSA-prgh-7hg5-4x5w, fixed
+    in 2.44.0). The question is "can our guest reach this path by any route", not "do we call
+    this function"; `tests/unit/test_guest_confinement.py` shows how to drive the real worker.
 
   Reproduce before believing either way. Upstream notes are a lead, not evidence: 5.0.1 printed
   `password123` and 5.0.4 printed `nil` on our own import path, which is what made the severity

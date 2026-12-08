@@ -1,7 +1,7 @@
 ---
 title: "Working Agent Experience — problems agents hit here, keyed by what they saw"
 api_version: "1.0"
-last_verified: "2026-11-29"
+last_verified: "2026-12-07"
 status: current
 owner: "platform-team"
 ---
@@ -292,4 +292,22 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
   `C:/Windows/System32/OpenSSH/ssh.exe` (Git Bash's own `ssh` has no access to the Windows agent key; the Windows one
   does, and Bash pipes bytes without rewriting them). After any interrupted remote command, `ps -u <user> -o pid,cmd` on
   the server and kill what is left.
+- **★ Correction (2026-11-30):** `bash -s` reads the script from stdin, and so does any command in it that reads
+  stdin: a `docker compose run` in the script consumed the rest of the script and nothing after it ran. Copy the
+  file over and run it with stdin closed: `C:/Windows/System32/OpenSSH/scp.exe -q f.sh aindy@<host>:/tmp/f.sh`, then
+  `C:/Windows/System32/OpenSSH/ssh.exe aindy@<host> 'bash /tmp/f.sh' < /dev/null`. Used for every server step since
+  (Claw redeploys and soak readouts, 2026-11-30 to 2026-12-07).
 - **Applies when:** any multi-line or quote-heavy remote command; any remote command you had to interrupt.
+
+## EXP-023 — a long `python - <<'PY'` heredoc in the agent's Bash tool fails to parse, or an edit made through one corrupts a YAML file
+
+**Status:** Verified · **Category:** Tooling · **Scope:** Claude Code's Bash tool (Git Bash on Windows)
+
+- **Symptom:** an inline heredoc script that contains backticks and apostrophes (Markdown text, shell snippets) is
+  rejected before it runs; or a `\n` inside a Python string in the heredoc reaches the file as a real line break,
+  which split a `run:` line in a workflow and broke the YAML (infinityclaw #15, 2026-12-07).
+- **Cause:** the tool's command parsing and the shell's quoting both act on the heredoc body before Python sees it.
+- **Resolution:** write the script to the scratchpad with the file-writing tool and run it as a file
+  (`python path/to/script.py`); edit YAML with the exact-replace edit tool, never through a shell-quoted script.
+  After any scripted edit of a workflow, parse it (`python -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" f.yml`).
+- **Applies when:** a script longer than a few lines, or any text with backticks, apostrophes or escapes.

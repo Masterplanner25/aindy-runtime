@@ -1,7 +1,7 @@
 ---
 title: "Soak Register — flags waiting on evidence from the app's stack"
 api_version: "1.0"
-last_verified: "2026-11-29"
+last_verified: "2026-12-07"
 status: current
 owner: "platform-team"
 ---
@@ -143,6 +143,7 @@ from the release that carries #891, the Verifier reports what it could reverse w
 | Baseline at the 18:13Z recreate (redeploy to `master`) | `effect_records`: 100 `success`, **1 `pending`** — `332446d5…`, 17:52Z, a deliberately pool-starved probe (40 sends vs pool 30), a key nothing retries. Every other row from before the window is a probe too. A `pending` row CREATED after 18:13Z is a finding |
 | Flips | after a release carries #1017, Claw adopts it, and the absence window reads clean; a new owner decision either way |
 | ★ READOUT (2026-12-07 03:18Z) — passed | Claw on 2.43.0 (carries #1017) from 2026-11-30 01:09Z. `effect_records`: 111 `success`, every row `claw.channel.send`; no `pending` row created after 01:09Z (only the known probe `332446d5…`). Gate counter `reserved=8`, nothing else — exactly the 8 rows created since the container's last start (06:42Z, the config-reload restart that reset the counter; the 12-02 "+2 rows vs +1 reserved" compared counts across that reset). No `degraded*`. Traffic was about one send a day (the daily brief), so the window shows steady-state harmlessness, not new live contention; contention rests on the 11-29 probes |
+| ★ Rows in `claw_witness` that are not sends (found 2026-12-07) | running Claw's test suite on the server with `docker compose run … pytest` inherited the deployment's `.env`, so its two Postgres witness tests wrote 2 stub `success` rows (`claw.channel.send`, ~5 ms apart) into the live ledger per run: **2026-11-30 00:53Z, 2026-12-07 05:06Z, 2026-12-07 06:10Z** (6 rows). The 11-30 pair predates the window (01:09Z) and is inside the readout's 111; it does not change the verdict (no new `pending`, `reserved=8` counts rows created after 06:42Z). Exclude these pairs from any later count. The suite now runs against its own database (infinityclaw `deploy/run-suite.sh`, which fails if `claw_witness` changes) |
 | ★ FLIPPED (2026-12-07, DEC-148) | default ON from the next release; `AINDY_TOOL_IDEMPOTENCY_STRICT=0` opts out. Claw already sets it on, so its config needs no change |
 
 ---
