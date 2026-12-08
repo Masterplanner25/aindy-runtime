@@ -136,6 +136,94 @@ def test_nodus_lang_is_pinned_exactly_in_both():
     )
 
 # --------------------------------------------------------------------------------------
+# ★ The workflow steps that install packages directly
+# --------------------------------------------------------------------------------------
+#
+# Two `runtime-ci.yml` steps (Runtime Contracts' `Install MCP extra`, and Integration Tests'
+# install step since FR-66 phase 2) run `pip install "nodus-lang==X" "nodus-mcp>=Y" ...`
+# directly, not through the extra. A spec there that differs from `pyproject.toml` is
+# re-resolved over what the files above declare, so CI tests a set nobody ships (#468: a
+# nodus bump resolved back down by a cap installed at that site). Until 2026-12-07 these
+# were checked by hand; the docs said "three sites" while there were four.
+
+_WORKFLOWS = _ROOT / ".github" / "workflows"
+# A quoted requirement on a `pip install` line: "name==1.2", "name>=1.0", "name[extra]~=2".
+_QUOTED_SPEC_RE = re.compile(r"""["']([A-Za-z0-9][A-Za-z0-9_.\-]*(?:\[[^\]]*\])?\s*[=<>!~][^"']*)["']""")
+
+
+def _pyproject_declared_specs() -> dict[str, set[str]]:
+    """Every spec `pyproject.toml` declares for a package, across dependencies and extras.
+
+    A package can appear twice (starlette is pinned in dependencies and floored in `[mcp]`),
+    so a workflow spec matches if it equals any one of them.
+    """
+    import tomllib
+
+    project = tomllib.loads(_PYPROJECT.read_text(encoding="utf-8"))["project"]
+    groups = [project.get("dependencies", [])] + list(project.get("optional-dependencies", {}).values())
+    specs: dict[str, set[str]] = {}
+    for group in groups:
+        for raw in group:
+            spec = re.sub(r"\[[^\]]*\]", "", raw.split(";")[0].strip())
+            match = _REQUIREMENT_RE.match(spec)
+            if match:
+                specs.setdefault(_normalise(match.group(1)), set()).add(match.group(2).replace(" ", ""))
+    return specs
+
+
+def _workflow_install_specs() -> list[tuple[str, int, str, str]]:
+    """(file, line, package, spec) for each quoted requirement on a workflow `pip install` line."""
+    found: list[tuple[str, int, str, str]] = []
+    for path in sorted(_WORKFLOWS.glob("*.y*ml")):
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if "pip install" not in line or line.lstrip().startswith("#"):
+                continue
+            for quoted in _QUOTED_SPEC_RE.findall(line):
+                if "${" in quoted:
+                    continue  # a version supplied at run time (`aindy-runtime==${VERSION}`)
+                spec = re.sub(r"\[[^\]]*\]", "", quoted)
+                match = _REQUIREMENT_RE.match(spec)
+                if match:
+                    found.append(
+                        (path.name, lineno, _normalise(match.group(1)), match.group(2).replace(" ", ""))
+                    )
+    return found
+
+
+def test_workflow_install_steps_pin_what_pyproject_declares():
+    """★ A package a workflow installs by name must carry a spec `pyproject.toml` declares.
+
+    Scoped to packages `pyproject.toml` names: a workflow may install tools the project does
+    not depend on (pytest plugins, pip-audit), and those are not pins of ours.
+    """
+    declared = _pyproject_declared_specs()
+    mismatches = [
+        f"{name}{spec} at {file}:{line} (pyproject.toml declares {sorted(declared[name])})"
+        for file, line, name, spec in _workflow_install_specs()
+        if name in declared and spec not in declared[name]
+    ]
+    assert not mismatches, (
+        "a workflow installs a package with a different spec than pyproject.toml declares, so "
+        "CI re-resolves it over the declared pin and tests a set nobody ships (bump every site "
+        f"together, NODUS-UPGRADE-1): {mismatches}"
+    )
+
+
+def test_the_workflow_census_finds_the_nodus_install_sites():
+    """Liveness. The census is derived from the workflow files; if the regex stopped matching,
+    the test above would pass with nothing compared.
+
+    At least two sites must install each of nodus-lang and nodus-mcp: today they are the two
+    `runtime-ci.yml` steps. Fewer means a site was removed (update this floor and the release
+    checklist together) or the parser broke.
+    """
+    sites = _workflow_install_specs()
+    for package in ("nodus-lang", "nodus-mcp"):
+        found = [(file, line) for file, line, name, _ in sites if name == package]
+        assert len(found) >= 2, f"expected >= 2 workflow install sites for {package}, found {found}"
+
+
+# --------------------------------------------------------------------------------------
 # ★ Is the pin actually installable alongside everything else we install?
 # --------------------------------------------------------------------------------------
 

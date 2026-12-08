@@ -331,15 +331,17 @@ deployment that introduces TLS termination.
   `Install runtime dependencies and optional test packages` (added for FR-66 phase 2). Both
   install those packages directly rather than through the extra, so a constraint fixed in only
   the first two is silently re-resolved by them. (This item said "three sites" until 2026-12-07;
-  the fourth had been bumped by hand, by grep, since FR-66.)
+  the fourth had been bumped by hand, by grep, since FR-66, with no test watching either step.)
 
   Two failures came from exactly this: #451 bumped `nodus-lang` in `pyproject.toml` only, so CI
   tested 4.1.0 for four months while the wheel required 4.2.0; and #468's bump to 5.0.0 was
   resolved back down by `nodus-mcp`'s `<5.0.0` cap installed in the third site.
 
-  `tests/unit/test_dependency_pin_agreement.py` covers the first two sites and reports which
-  installed package forbids a pin. Check both workflow steps by hand:
-  `grep -n 'nodus-lang==' .github/workflows/runtime-ci.yml`.
+  `tests/unit/test_dependency_pin_agreement.py` covers all four: the two files agree, and every
+  quoted spec on a workflow `pip install` line for a package `pyproject.toml` declares matches a
+  declared spec (derived from `.github/workflows/`, with a liveness floor of two sites each for
+  nodus-lang and nodus-mcp; added 2026-12-07, #1062). It also reports which installed package
+  forbids a pin.
 
 - [ ] **A pin that moved past a cap in a sibling library still installs beside it.**
 

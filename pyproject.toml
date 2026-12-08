@@ -135,14 +135,15 @@ mcp = [
   # MCPClientAdapter SSE transport requires it. Install with: pip install aindy-runtime[mcp]
   # >=0.1.2 required for the server-side SSE transport (/messages/ mount, #7) and the
   # per-session auth_hook context (headers/session, #8) that MEB-3a multi-tenant uses.
-  # >=0.1.6 for `NodusServer.streamable_http_app()` (--transport http, FR-66, DEC-125). Two
-  # sites: here and the CI `Install MCP extra` step (requirements.txt does not carry it).
+  # >=0.1.6 for `NodusServer.streamable_http_app()` (--transport http, FR-66, DEC-125). Three
+  # sites: here and the two `runtime-ci.yml` steps that install it directly (requirements.txt
+  # does not carry it); `test_dependency_pin_agreement.py` fails if they disagree.
   "nodus-mcp>=0.1.6",
   # Uncapped since #727 (MCP-SDK-2X-1 CLOSED): nodus-mcp 0.1.4 branches per SDK major at
   # import, so both 1.x and 2.x construct a `NodusServer`. The `<2` cap that held from
   # 2026-07-31 existed because 0.1.2/0.1.3 called `Server.list_tools()`, which 2.0.0
-  # removed. If a cap is ever needed again it goes HERE and in the CI `Install MCP extra`
-  # step — that step installs directly, so a cap in one place is re-resolved by the other.
+  # removed. If a cap is ever needed again it goes HERE and in both `runtime-ci.yml` steps
+  # that install it directly, or a cap in one place is re-resolved by the others.
   "mcp>=1.0.0",
   # SSE server transport (aindy-runtime mcp-server --transport sse).
   "uvicorn>=0.30.0",
