@@ -91,8 +91,10 @@ def test_composed_source_executes_steps_in_dependency_order():
     from AINDY.nodus.runtime.embedding import NodusRuntime
 
     g = compile_nodus_flow(_LINEAR)
-    # Mirror how run_nodus_workflow composes the runnable source.
-    composed = f"{_LINEAR}\nrun_workflow({g['workflow_name']})\n"
+    # The source run_nodus_workflow runs, composed by the same function.
+    from AINDY.runtime.nodus_workflow_registry import _compose_invocation
+
+    composed = _compose_invocation(_LINEAR, runner_fn="run_workflow", workflow_name=g["workflow_name"])
 
     rt = NodusRuntime()
     src = composed.replace("let n = 1", 'print("fetch")') \

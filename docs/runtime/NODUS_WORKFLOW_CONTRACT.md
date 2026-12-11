@@ -142,6 +142,13 @@ runs its source as-is; `flow-graph` runs its `workflow{}`/`goal{}` source with a
 `run_workflow(<name>)` / `run_goal(<name>)` invocation appended, so nodus executes
 the steps in dependency order. The extracted DAG is stored as workflow metadata.
 
+**A failed step fails the run (DEC-149).** nodus reports a step failure in what
+`run_workflow`/`run_goal` *returns*, and the script itself carries on. For a
+`flow-graph` the runtime checks that value and throws, so the `FlowRun` is `failed`
+and the error names the step. A step declared `with { allow_failure: true }` does not
+fail the run. A `script` that calls `run_workflow` itself owns the check: read
+`result["failed"]`, or the run is recorded as a success.
+
 > **RTR-1a — RESOLVED.** The original design routed `flow-graph` through a
 > `flow.step()` host-object DSL that collided with nodus-lang 4.0.5's reserved
 > `step` keyword (and host-object method calls are unsupported in 4.x). RTR-1a

@@ -17747,3 +17747,17 @@ the installed stdlib read-only and runs `std:` imports plus the `memory` resolut
 **Remaining.** A local `build/lib` from before this change still holds `deps.json`, and `bdist_wheel` ships whatever is
 there; `exclude-package-data` does not reach it. CI and releases build clean. nodus has no switch to turn the cache
 off; if one appears, the per-process root still stands (it also resolves `import "memory"`).
+
+## FLOW-GRAPH-FAILURE-1 — a registered flow-graph workflow reported success when a step failed
+
+**Status: CLOSED (2026-12-10)** — DEC-149. Present in every release up to and including 2.44.0.
+
+**What was wrong.** `_with_workflow_invocation()` appended a bare `run_workflow(<name>)` (or `run_goal`) and discarded
+its value. nodus reports a failed step only there, so the worker replied `success`, the `FlowRun` was recorded as one,
+and the error was lost. Found 2026-12-10 while probing the nodus 6.7.0 bump; reproduced on 6.4.0 and 6.7.0.
+
+**What shipped.** The appended invocation throws when the result names failed steps or is an error value. Tests drive
+the real worker and flow runner: `test_flow_graph_step_failure.py`.
+
+**Remaining.** `POST /platform/nodus/flow` returns `run_result.error` from the top level of the flow result, where a
+failed run does not put it (it is under `data.error`), so the response carries `status: FAILED` with a null error.

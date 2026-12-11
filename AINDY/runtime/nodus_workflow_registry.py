@@ -449,11 +449,39 @@ def run_nodus_workflow(
     )
 
 
+# DEC-149 — nodus reports a failed step in the run call's RETURN VALUE (a ``failed`` list, or an
+# error value when the run could not finish) and the script itself still succeeds. Discarding
+# that value recorded every failed flow-graph run as a success. A step declared
+# ``allow_failure`` is never in ``failed``, so a tolerated failure still succeeds.
+#
+# ★ Keywords only, no builtins: this shares the module scope with the author's source, where a
+# top-level ``let type = …`` or ``let len = …`` would rebind any builtin called here. Only an
+# error value has no ``failed`` key, which is what the ``catch`` tells apart.
+_INVOCATION = """
+let __aindy_workflow_result = {fn}({name})
+let __aindy_failed_steps = []
+try {{
+    __aindy_failed_steps = __aindy_workflow_result["failed"]
+}} catch __aindy_no_result {{
+    throw("{kind} '{name}' did not complete: " + __aindy_workflow_result.message)
+}}
+for __aindy_step in __aindy_failed_steps {{
+    throw("{kind} '{name}' failed at step '" + __aindy_step + "': " + __aindy_workflow_result["error"])
+}}
+"""
+
+
+def _compose_invocation(source: str, *, runner_fn: str, workflow_name: str) -> str:
+    kind = "goal" if runner_fn == "run_goal" else "workflow"
+    return source + _INVOCATION.format(fn=runner_fn, name=workflow_name, kind=kind)
+
+
 def _with_workflow_invocation(meta: dict[str, Any]) -> str:
     """Append the native run call (run_workflow/run_goal) to a flow-graph source.
 
     The flow-graph source is a bare ``workflow {}`` / ``goal {}`` definition;
-    appending the invocation makes running the source execute the steps.
+    appending the invocation makes running the source execute the steps, and raises if
+    they did not all succeed (see ``_INVOCATION``).
     """
     graph = meta.get("graph") or {}
     workflow_name = meta.get("workflow_name") or graph.get("workflow_name")
@@ -464,4 +492,4 @@ def _with_workflow_invocation(meta: dict[str, Any]) -> str:
         graph = compile_nodus_flow(meta["source"])
         workflow_name = graph["workflow_name"]
     runner_fn = "run_goal" if graph.get("execution_kind") == "goal" else "run_workflow"
-    return f"{meta['source']}\n{runner_fn}({workflow_name})\n"
+    return _compose_invocation(meta["source"], runner_fn=runner_fn, workflow_name=workflow_name)
