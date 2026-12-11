@@ -4,6 +4,61 @@
 
 _Nothing yet._
 
+## 2.45.0 — 2026-12-11
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.45.0.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). Dependency and platform UI changes; no ui-kit
+or aindy-sdk release.
+
+- **Runs that read as successful may now read `failed` (DEC-149).** A registered `flow-graph` workflow whose step
+  failed was recorded as a success in every earlier release. With `error_policy="retry"`, such a run now really
+  retries from its first step, so steps that had succeeded run again. The default policy does not retry.
+- **nodus-lang 6.4.0 → 6.7.0.** Upstream 6.7.0 is a security release (GHSA-v7q6-mggc-hf2m, medium); no exposure was
+  found in the runtime. 6.6.0 stops guest workflows from silently losing steps.
+- **A failed Nodus run now says why**, in both Nodus routes, the CLI and the scheduled-job log.
+- **`GET /platform/observability/requests` works again (FR-71).**
+
+### Fixed — a registered flow-graph workflow reported success when a step failed (#1064)
+
+- **Read before upgrading:** runs that were recorded as successful may now be recorded as `failed`. nodus reports a failed step only in what `run_workflow`/`run_goal` returns, and the runtime discarded it, so a `flow-graph` workflow whose step threw read `success` with no error in every release through 2.44.0. The run now fails and its error names the step (DEC-149).
+- **If you pass `error_policy="retry"`,** a failed workflow now really retries, from its first step, so steps that had succeeded run again. The default policy does not retry.
+- To let a step fail without failing the run, declare it `with { allow_failure: true }`. `script` workflows are unchanged: one that calls `run_workflow` itself must check `result["failed"]`. A run parked before the upgrade keeps the old behaviour.
+
+### Fixed — guest scripts could escape their sandbox through nodus's `nodus_execute` tool; fixed in 2.44.0 (#1049)
+
+- **What was wrong (every release before 2.44.0):** a guest Nodus script is denied subprocess, network and host-environment access (GUEST-CONFINE-1). Code it passed to nodus's built-in `nodus_execute` tool, through the `tool_call` builtin, ran on a fresh VM with nodus's defaults instead, so it could read the host environment (`SECRET_KEY`, `DATABASE_URL`), start processes and open connections. Upstream GHSA-q4rf-c4xg-8hf5 (critical). **2.44.0 fixed it** by pinning nodus-lang 6.4.0 (#1046). This entry records it for the runtime (TECH_DEBT `GUEST-CONFINE-2`).
+- **If you ran an earlier release where untrusted users could submit Nodus code** (the execute routes, agent runs on the `nodus_vm` path, app flows that run user scripts): upgrade, then rotate `SECRET_KEY` and every credential in the runtime's environment.
+- **What a green check means:** `tests/unit/test_guest_confinement.py` now drives env, subprocess and network access through `nodus_execute` via the real worker, and asserts each is refused after the inner program was reached. A control shows ordinary code still runs through it. On nodus-lang 6.1.0 the three escape tests fail.
+
+### Changed — dependency batch 2026-12-07 (#1061)
+
+- **starlette 1.7.0 → 1.10.0.** URL-encoded forms parse faster and keep their last field when a stream ends early; `request.url` percent-encodes `?`, `#`, `\` and a leading `//` in the path; `Host` routing and `TrustedHostMiddleware` match host names case-insensitively; `TestClient.stream()` streams the body. Behaviour changes to know about if your app code uses them: `QueryParams`/`FormData` equality now respects the order of repeated values, and `starlette.formparsers.FormMessage` is deprecated. The runtime uses neither. starlette now requires Python ≥3.11 (as the runtime already does); fastapi 0.165 accepts it (`starlette>=1.6.0`).
+- **OpenTelemetry 1.45.2 → 1.46.1, instrumentation 0.66b2 → 0.67b1** (api, sdk, otlp-grpc exporter, fastapi instrumentation, moved together). The SDK now enforces a default limit of **2,000 attribute combinations per metric** (the overflow goes to `otel.metric.overflow`). The runtime's only OTel metrics are the GenAI client metrics, whose attributes (operation, provider, model) stay far below that.
+- passlib 1.9.5 → 1.9.6 (same libpass publisher, trusted-published from notypecheck/passlib; adds Python 3.9/3.10 support, no change to hashing), annotated-doc 0.0.5 → 0.0.7 (drops Python ≤3.10), pyphen 0.18.1 → 0.19.0 (dictionary additions).
+- Platform UI: vite 8.4.0 → 8.4.1, @vitejs/plugin-react 6.3.0 → 6.3.1 (HMR works again under Vite 8.4's `server.fs.strict: 'extended'`), recharts 3.11.2 → 3.11.3 (tooltip and sizing fixes). The UI reaches containers only with a release.
+- Native crate: cc 1.12.0 → 1.13.0 (build-time only). CI: actions/setup-node 7.1.0 → 7.2.0.
+- No security fix in this batch: no published advisory affects the versions main pinned before it.
+
+### Added — CI fails when a workflow installs nodus at a different version than `pyproject.toml` declares (#1062)
+
+- **`tests/unit/test_dependency_pin_agreement.py` now covers the workflow install steps.** Two `runtime-ci.yml` steps (Runtime Contracts' `Install MCP extra` and Integration Tests' install step) run `pip install "nodus-lang==…" "nodus-mcp>=…"` directly, so a spec there is re-resolved over the declared pins and CI tests a set nobody ships. Until now nothing checked either step: the docs said nodus was pinned at "three sites" while there were four, and the fourth stayed current only because each bump found it by grep. Every quoted spec on a workflow `pip install` line, for a package `pyproject.toml` declares, must now match a declared spec; a liveness test requires at least two sites each for nodus-lang and nodus-mcp. Mutation-checked: a drifted pin, a drifted floor and a removed site each fail it.
+
+### Changed — nodus-lang 6.4.0 → 6.7.0 (#1063)
+
+- **Guest workflows no longer lose steps and report success.** When a coroutine spawned by a workflow step failed, the later steps never ran and the run still read `success`. nodus 6.6.0 carries on with the remaining steps; a step that waits on the failed coroutine fails unless it catches the error. Workflows may now run steps that were silently skipped before.
+- **6.7.0 is an upstream security release (GHSA-v7q6-mggc-hf2m, medium); no exposure was found in the runtime.** It affects `nodus serve` and hosts running `NodusRuntime` on several threads. The runtime runs each guest in a worker subprocess, one request at a time. An app that embeds nodus itself on several threads should upgrade promptly.
+- `nodus check` no longer rejects a variable that starts as `nil` or changes between `int` and `float`.
+
+### Fixed — a failed Nodus run reported a null error (#1065)
+
+- `POST /platform/nodus/flow` (`run_result.error`), `POST /platform/nodus/run` (`error`, also shown by the CLI) and the scheduled-job log now carry the reason a run failed. The flow runner reports it under `data.error`, and all three read the top level of the result, so they returned `FAILED` with no explanation.
+
+### Fixed — `GET /platform/observability/requests` failed whenever it had a request to list (FR-71, #1066)
+
+- The route answered 500: its flow returned a raw `datetime`, which the flow's own `execution.completed` event could not store as JSON, and the failed write rolled back the request. It now returns ISO text.
+- **No system-event payload can fail the request it describes.** The event writer converted UUIDs but refused dates, decimals, enums, sets and, on PostgreSQL, NaN/Infinity. It now stores all of them, and any unknown type as text.
+
+
 ## 2.44.0 — 2026-12-07
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.44.0.md`.
