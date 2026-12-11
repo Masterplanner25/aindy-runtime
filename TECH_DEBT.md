@@ -17765,7 +17765,7 @@ and `POST /platform/nodus/flow`, `POST /platform/nodus/run` and the scheduled-jo
 
 ## FR-71 — `GET /platform/observability/requests` failed on every call that had a request to list 🟡 P3 (app-filed 2026-12-06, runtime 2.43.0)
 
-**Status: BUILT (2026-12-10), unreleased.** Closes when the app adopts the release that carries it.
+**Status: BUILT (2026-12-10, #1066), released in 2.45.0.** Closes when the app adopts it.
 
 **What was wrong.** `observability_requests_node` returned `created_at` as a raw `datetime`. A flow's output becomes the
 payload of its own `execution.completed` event; the JSON column refused it, and the failed flush rolled back the
