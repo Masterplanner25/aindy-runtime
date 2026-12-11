@@ -2915,3 +2915,34 @@ to `0e146b8`'s. No Dependabot alert was open on the day of the tag.
 - The GitHub release is non-draft (00:48Z on 2026-11-30).
 
 ---
+
+---
+
+## Entry 071 — 2026-12-11
+
+**Trigger:** `v2.45.0` release tag (`sandbox-escape-linux.yml`, run `48726524337`).
+**Commit:** `d60601c` (release PR #1067's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:a10f809ab1427854290907316e1b8a76e4e2ab781cbf1138f42cdeb70f4c665c`. **★ The digest changed:** Entries 061 to
+070 ran on `sha256:7fbad8e4…`. The tag floats, so upstream's rebuild was pulled; nothing here selected it.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 7.93s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `48726524337`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.44.0..v2.45.0` over `sandbox_runner.py`,
+`sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/` and `sandbox-escape-linux.yml` is empty.
+`publish.yml` changed by one line, the `actions/setup-node` pin (7.1.0 → 7.2.0, #1061).
+
+**Near the boundary, recorded so nobody reads it as inside.** nodus-lang 6.4.0 → 6.7.0 (#1063) and the failed-step
+check on `flow-graph` workflows (#1064, DEC-149) change the Nodus guest layer, not the certified container sandbox.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `d60601c`'s. No Dependabot alert was open just before the tag.
+
+**Publish (run `48726524398`):**
+- The `production` environment gate was passed.
+- The wheel read back from PyPI (sha256 `c3e9b17be57231db…`) carries `Version: 2.45.0`, `Requires-Dist:
+  nodus-lang==6.7.0`, no `.nodus/` entry, and the code for #1064 and #1066.
+- Boot Smoke on the published wheel installed on **attempt 1**.
+- The GitHub release is non-draft (06:17Z on 2026-12-11).
