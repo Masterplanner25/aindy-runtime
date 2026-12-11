@@ -242,7 +242,7 @@ def test_run_flow_graph_appends_native_invocation(monkeypatch):
     nwr.run_nodus_workflow("run_graph", db="DB", user_id="u1")
     # The native workflow source is run with run_workflow(<name>) appended so the
     # steps actually execute.
-    assert captured["script"].rstrip().endswith("run_workflow(build)")
+    assert "run_workflow(build)" in captured["script"]
     assert "workflow build {" in captured["script"]
     assert captured["workflow_type"] == "nodus_workflow:run_graph"
 
@@ -257,7 +257,7 @@ def test_run_goal_appends_run_goal_invocation(monkeypatch):
         lambda **kw: captured.update(kw) or {"status": "completed"},
     )
     nwr.run_nodus_workflow("run_goal_wf", db="DB", user_id="u1")
-    assert captured["script"].rstrip().endswith("run_goal(win)")
+    assert "run_goal(win)" in captured["script"]
 
 
 # --------------------------------------------------------------------------- #

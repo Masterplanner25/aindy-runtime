@@ -305,6 +305,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - FR-55 guest waits; trace edges; openai 3; guest root: DEC-135 DEC-136 DEC-137 DEC-138 DEC-139
 - Strict idempotency: lock waiters, syscall default ON, tool default ON: DEC-140 DEC-141 DEC-148
 - memory.similar; sandbox argv; Trace Graph page; initiator subject; passlib fork; bcrypt 72 bytes: DEC-142 DEC-143 DEC-144 DEC-145 DEC-146 DEC-147
+- A failed flow-graph step fails the run: DEC-149
 
 ### Standing rule — not an item
 

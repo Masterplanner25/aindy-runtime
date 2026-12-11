@@ -2663,3 +2663,18 @@ The owner's rule (2026-11-29) was no flip without a real consumer exercising it.
 
 **Related Docs**
 - `TECH_DEBT.md` `IDEM-13`, `IDEM-15`, `SUBSTRATE-WITNESS-1`; `docs/runtime/IDEMPOTENCY_CONTRACT.md` → *The same mode on the TOOL seam*; `docs/upgrades/SOAK_REGISTER.md` row 9; DEC-140, DEC-141
+
+### DEC-149
+**Status:** `accepted` (2026-12-10 — the owner approved fixing the bug: mark the run failed when a step fails)
+
+**Decision — A registered `flow-graph` workflow or goal that ends with a failed step, or returns an error instead of a result, is a FAILED run. The invocation the runtime appends reads what `run_workflow`/`run_goal` returned and throws. A step declared `allow_failure` does not fail the run. A `script`-kind workflow is unchanged: it runs exactly as written.**
+
+**Why**
+nodus absorbs a step's `throw` and reports it only in the return value. The appended call discarded that value, so every failed `flow-graph` run was recorded as `success` with no error (reproduced on nodus 6.4.0 and 6.7.0). The agent path was never affected: it reads each step's own result.
+
+**Stated consequence:** a caller passing `error_policy="retry"` now really retries a failed workflow, from its first step, so the steps that succeeded run again. The default policy does not retry. A run parked before the upgrade keeps the script it was started with, and so the old behaviour.
+
+**Declined:** checking in the worker through a new host function (a run parked by one version and resumed by a worker on another would hit an undefined name). Using nodus builtins such as `type()` in the check (an author's top-level `let type = …` rebinds them and would fail a healthy run). Parsing a `script` for its own `run_workflow` call (the author may be handling the result).
+
+**Related Docs**
+- `AINDY/runtime/nodus_workflow_registry.py` (`_INVOCATION`); `tests/unit/test_flow_graph_step_failure.py`; `docs/runtime/NODUS_WORKFLOW_CONTRACT.md` §5; `TECH_DEBT.md` `FLOW-GRAPH-FAILURE-1`
