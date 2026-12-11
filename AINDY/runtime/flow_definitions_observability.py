@@ -140,7 +140,7 @@ def observability_requests_node(state, context):
         recent_errors = base.filter(RequestMetric.status_code >= 500).order_by(RequestMetric.created_at.desc()).limit(error_limit).all()
 
         def _s(row):
-            return {"request_id": row.request_id, "trace_id": row.trace_id, "method": row.method, "path": row.path, "status_code": row.status_code, "duration_ms": row.duration_ms, "created_at": row.created_at}
+            return {"request_id": row.request_id, "trace_id": row.trace_id, "method": row.method, "path": row.path, "status_code": row.status_code, "duration_ms": row.duration_ms, "created_at": row.created_at.isoformat() if row.created_at else None}
 
         return {"status": "SUCCESS", "output_patch": {"observability_requests_result": {"summary": {"total_requests": total, "window_hours": window_hours, "window_requests": window_total, "total_errors": error_total, "window_errors": window_error_total, "avg_latency_ms": round(avg_latency or 0.0, 2)}, "recent": [_s(r) for r in recent], "recent_errors": [_s(r) for r in recent_errors]}}}
     except Exception as e:

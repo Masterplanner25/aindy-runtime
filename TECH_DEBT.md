@@ -17762,3 +17762,15 @@ the real worker and flow runner: `test_flow_graph_step_failure.py`.
 **Follow-up, 2026-12-10.** A failed run still answered with a null error: the flow runner puts it under `data.error`,
 and `POST /platform/nodus/flow`, `POST /platform/nodus/run` and the scheduled-job log all read the top level. Fixed in
 `nodus_flow_error()`; tests call both routes (`test_nodus_run_error_message.py`).
+
+## FR-71 — `GET /platform/observability/requests` failed on every call that had a request to list 🟡 P3 (app-filed 2026-12-06, runtime 2.43.0)
+
+**Status: BUILT (2026-12-10), unreleased.** Closes when the app adopts the release that carries it.
+
+**What was wrong.** `observability_requests_node` returned `created_at` as a raw `datetime`. A flow's output becomes the
+payload of its own `execution.completed` event; the JSON column refused it, and the failed flush rolled back the
+request's session, so the route answered 500. With no `request_metrics` rows it succeeded, which is why no test saw it.
+
+**What shipped.** Both of the app's options. The node returns ISO text, and `system_event_service._json_safe` (the one
+place a `SystemEvent` payload is written) is now total: dates, decimals, enums, sets, NaN/Infinity and any unknown type
+are stored, so no payload value can fail the request it describes. Tests: `test_fr71_observability_requests.py`.

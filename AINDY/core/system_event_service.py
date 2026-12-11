@@ -5,7 +5,9 @@ from AINDY.db.models.job_log import JobLog
 import logging
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+import math
+from datetime import date, datetime, time, timedelta, timezone
+from enum import Enum
 
 from AINDY.kernel.clock import utcnow
 from typing import Any, Optional
@@ -73,15 +75,26 @@ def check_system_event_source(source: str | None) -> str | None:
 
 
 def _json_safe(value: Any) -> Any:
-    if isinstance(value, uuid.UUID):
-        return str(value)
+    """``value`` as something the JSON payload column can always store.
+
+    Total on purpose (FR-71): a payload often carries a flow's or handler's own output, and one
+    value the column refuses fails the flush, which rolls back the caller's session and fails
+    the request over its own record. An unknown type is stored as text rather than refused.
+    """
+    if isinstance(value, Enum):
+        return _json_safe(value.value)
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        # json.dumps writes NaN/Infinity, which Postgres JSONB rejects.
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
     if isinstance(value, dict):
         return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple, set, frozenset)):
         return [_json_safe(item) for item in value]
-    if isinstance(value, tuple):
-        return [_json_safe(item) for item in value]
-    return value
+    return str(value)
 
 
 def _fail_closed_in_current_mode() -> bool:
