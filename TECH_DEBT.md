@@ -17759,5 +17759,6 @@ and the error was lost. Found 2026-12-10 while probing the nodus 6.7.0 bump; rep
 **What shipped.** The appended invocation throws when the result names failed steps or is an error value. Tests drive
 the real worker and flow runner: `test_flow_graph_step_failure.py`.
 
-**Remaining.** `POST /platform/nodus/flow` returns `run_result.error` from the top level of the flow result, where a
-failed run does not put it (it is under `data.error`), so the response carries `status: FAILED` with a null error.
+**Follow-up, 2026-12-10.** A failed run still answered with a null error: the flow runner puts it under `data.error`,
+and `POST /platform/nodus/flow`, `POST /platform/nodus/run` and the scheduled-job log all read the top level. Fixed in
+`nodus_flow_error()`; tests call both routes (`test_nodus_run_error_message.py`).

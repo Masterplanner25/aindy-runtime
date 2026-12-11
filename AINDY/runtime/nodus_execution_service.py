@@ -304,6 +304,18 @@ def run_nodus_script_via_flow(
     return result["data"]["nodus_result"]
 
 
+def nodus_flow_error(flow_result: dict[str, Any]) -> Any:
+    """Why a flow-backed Nodus run FAILED, or ``None`` if it did not.
+
+    The flow runner's response has no top-level ``error``: a failure is in ``data.error``.
+    Read only for a FAILED run, because on any other status ``data`` is the run's own output.
+    """
+    if flow_result.get("status") != "FAILED":
+        return None
+    data = flow_result.get("data")
+    return (data.get("error") if isinstance(data, dict) else None) or flow_result.get("error")
+
+
 def format_nodus_flow_result(flow_result: dict[str, Any]) -> dict[str, Any]:
     """
     Normalize a flow-backed Nodus execution result into the stable route shape.
@@ -325,7 +337,7 @@ def format_nodus_flow_result(flow_result: dict[str, Any]) -> dict[str, Any]:
         error=(
             nodus_result.get("error")
             or final_state.get("nodus_handled_error")
-            or (None if flow_result.get("status") != "FAILED" else flow_result.get("error"))
+            or nodus_flow_error(flow_result)
         ),
     )
 

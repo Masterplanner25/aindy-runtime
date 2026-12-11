@@ -93,6 +93,8 @@ def compile_and_run_nodus_flow(request: Request, body: NodusFlowRequest, db: Ses
             response["registered"] = True
 
         if body.run:
+            from AINDY.runtime.nodus_execution_service import nodus_flow_error
+
             result = run_nodus_workflow(
                 body.flow_name,
                 db=effective_db,
@@ -103,7 +105,7 @@ def compile_and_run_nodus_flow(request: Request, body: NodusFlowRequest, db: Ses
                 "status": result.get("status"),
                 "run_id": result.get("run_id"),
                 "trace_id": result.get("trace_id"),
-                "error": result.get("error"),
+                "error": nodus_flow_error(result),
             }
         return response
 
