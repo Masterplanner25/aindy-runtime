@@ -1,7 +1,7 @@
 ---
 title: "Working Agent Experience — problems agents hit here, keyed by what they saw"
 api_version: "1.0"
-last_verified: "2026-12-07"
+last_verified: "2026-12-11"
 status: current
 owner: "platform-team"
 ---
@@ -64,6 +64,21 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 | EXP-019 | SPA: agent run `status` is `PENDING_APPROVAL` in one response, `pending_approval` in another | Platform UI | Verified |
 | EXP-020 | A guest `import` fails with `[Errno 13] Permission denied: …/AINDY/nodus/stdlib/.nodus/cache` | Runtime · Nodus | Guarded |
 | EXP-021 | A test that starts a background thread fails now and then: a row it just wrote is gone (`404 … not found`) | Testing | Verified |
+| EXP-022 | A command sent over SSH from PowerShell hangs, and on the server a loop keeps running after you stop it | Tooling · Windows host | Verified |
+| EXP-023 | A long `python - <<'PY'` heredoc in the agent's Bash tool fails to parse, or corrupts a YAML file | Tooling | Verified |
+| EXP-024 | The agent's own shell dies when stopping a local server by command-line pattern | Tooling · Windows host | Verified |
+| EXP-025 | A `gh` command or a CI read gives an empty, truncated or misleading answer | Tooling · CI | Verified |
+| EXP-026 | A commit after `git mv` + a scripted edit contains the rename but not the edit | Git | Verified |
+| EXP-027 | A refusal a test expects never happens in a worker subprocess | Testing | Verified |
+| EXP-028 | A soak or leak test that counts database connections flakes in the full suite | Testing | Verified |
+| EXP-029 | A test plugin under `apps.*` loads the real monolith's code | Testing · this host | Verified |
+| EXP-030 | A guest `print` is missing from the worker's captured stdout | Testing · Nodus | Verified |
+| EXP-031 | A small route test file takes ~90 s | Testing | Unverified |
+| EXP-032 | An `integration` test skips locally because there is no Postgres | Testing | Verified |
+| EXP-033 | Trying a new dependency version breaks the dev environment | Tooling | Verified |
+| EXP-034 | `Runtime Docs Validation` fails in CI and there is no local command for it | CI | Verified |
+| EXP-035 | A bug appears only in the installed wheel or the container, not in a checkout | Diagnosis · Docker | Verified |
+| EXP-036 | Unsure whether a route is live on the app: `/platform/...` answers 200 for anything | Diagnosis | Verified |
 
 ---
 
@@ -77,7 +92,9 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 - **Resolution:** re-encode it (`bytes.decode("cp1252").encode("utf-8")`), then fold. Write every tracked file with
   `encoding="utf-8"`.
 - **Evidence:** #959's fragment, fixed in the release PR #960.
-- **Applies when:** a script on Windows writes or rewrites a tracked text file.
+- **The read side bites too:** `exec(open(p).read())` decodes the script as cp1252, which silently breaks every
+  non-ASCII string match in it. Run a helper script as a file (`python p`) instead.
+- **Applies when:** a script on Windows reads, writes or rewrites a tracked text file.
 
 ## EXP-002 — every MCP test skipped locally
 
@@ -90,6 +107,8 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
   (one patch behind the pin). CI is the judge: it sets `AINDY_REQUIRE_MCP=1`, under which
   `tests/unit/test_mcp_stack_required.py` fails instead of skipping.
 - **Evidence:** reported 2026-11-09; guard added with FR-66 phase 1 (#951).
+- **Also blocked:** psycopg2's DLL, which any import of `nodus_adapter` loads. A local check that only needs code
+  should not import a database driver.
 - **Applies when:** running MCP tests anywhere but CI.
 
 ## EXP-003 — `test_dependency_pin_agreement`: "our declared pins cannot be installed alongside packages already in this environment"
@@ -111,7 +130,9 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
   `"\n"` lines into a CRLF file left it mixed (`TECH_DEBT.md`, #962).
 - **Resolution:** edit as bytes in Python, insert `"\r\n"`, then count: `t.count(b"\r\n")` vs bare `\n`. Normalize a
   mixed file before committing.
-- **Applies when:** editing tracked files outside the Edit tool.
+- **`git stash` + `stash pop` can flip a file's endings too:** it turned `CHANGELOG.md` from LF to CRLF, and a script
+  matching `"\n\n## Unreleased"` then found nothing. Check endings after a pop.
+- **Applies when:** editing tracked files outside the Edit tool, or after a stash.
 
 ## EXP-005 — a stacked PR turns CONFLICTING after its base squash-merges
 
@@ -120,7 +141,9 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 - **Symptom:** PR B was branched from PR A's branch. A is squash-merged; B now conflicts on A's own lines.
 - **Cause:** the squash commit has a different id from A's commits, so B still carries A's originals.
 - **Resolution:** `git fetch && git rebase --onto origin/main <A's branch> <B's branch>`, then
-  `git push --force-with-lease`.
+  `git push --force-with-lease`. If B was cut before several earlier rebases, `--onto` replays dead commits: rebuild
+  it as `origin/main` plus a cherry-pick of B's own commit.
+- **Related:** `git branch -d` refuses a squash-merged branch as "not fully merged". Confirm the PR merged, then `-D`.
 - **Evidence:** #199–#202 (2026-07-08); #957 after #956 (2026-11-11).
 - **Applies when:** any PR stacked on another.
 
@@ -142,6 +165,8 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
   superseded it, keeps its branch.
 - **Resolution:** at the end of each Dependabot batch, check each branch's PR is CLOSED
   (`gh pr list --state all --head <branch>`), then `git push origin --delete <branches>`. Owner-approved routine.
+  `Closes #N` lines in a batch PR's body closed only some of the Dependabot PRs; check every one and close the rest
+  by hand.
 - **Evidence:** 10 deleted 2026-11-11 (#849–#945).
 
 ## EXP-008 — CI red on a test stub or exact-dict assert after a change that passed locally
@@ -311,3 +336,129 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
   (`python path/to/script.py`); edit YAML with the exact-replace edit tool, never through a shell-quoted script.
   After any scripted edit of a workflow, parse it (`python -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" f.yml`).
 - **Applies when:** a script longer than a few lines, or any text with backticks, apostrophes or escapes.
+
+## EXP-024 — the agent's own shell dies when stopping a local server by command-line pattern
+
+**Status:** Verified · **Category:** Tooling · **Scope:** Windows hosts
+
+- **Symptom:** `Stop-Process` over processes whose command line matches `aindy-runtime` also kills the PowerShell
+  session that ran it.
+- **Cause:** that session's own command line contains the pattern.
+- **Resolution:** stop the process that owns the port (`Get-NetTCPConnection -LocalPort <p>` → `OwningProcess`).
+- **Evidence:** session notes, 2026-09-13.
+
+## EXP-025 — a `gh` command or a CI read gives an empty, truncated or misleading answer
+
+**Status:** Verified · **Category:** Tooling · CI · **Scope:** `gh` from Git Bash on Windows
+
+- `gh run view --log-failed` truncates, and is empty while the run is still going. Read the job log whole:
+  `gh api repos/<owner>/<repo>/actions/jobs/<id>/logs`.
+- `gh run list --json conclusion` gives `""` (not null) for a running run, so `.conclusion // .status` never falls
+  back. Test `.status`.
+- `gh pr checks --watch` straight after a push reports "no checks reported" and exits; `gh run watch` can exit 1
+  while the run is still going. Wait until checks exist, then watch.
+- `main` has no runs for a few seconds after a merge: an empty list is not a pass.
+- No standalone `jq` is installed: use `gh --jq`, which rejects `\.` (write `[.]`).
+- Git Bash rewrites `gh api /repos/...` into a Windows path: drop the leading slash.
+- `gh pr merge` can fail on a connection error after the merge happened. Read the PR state before retrying.
+- **Evidence:** session notes, 2026-09-22 to 2026-11-04; the watch case again on 2026-12-10.
+
+## EXP-026 — a commit after `git mv` + a scripted edit contains the rename but not the edit
+
+**Status:** Verified · **Category:** Git
+
+- **Cause:** `git mv` stages the file as it was; a later `sed` edit is unstaged, and `git commit -m` takes the index.
+- **Resolution:** `git add` the file again after editing, and read `git diff --cached` before committing.
+- **Evidence:** #811's changelog fragment reached `main` named `(#BATCH)`.
+
+## EXP-027 — a refusal a test expects never happens in a worker subprocess
+
+**Status:** Verified · **Category:** Testing
+
+- **Symptom:** a test that patches `Settings.is_testing` to reach a real decision (e.g. `check_quota` refusing on the
+  `nodus_vm` path) still sees the test-mode short-circuit.
+- **Cause:** the patch lives in the parent process. The worker subprocess reads `TESTING`, `TEST_MODE` and `ENV` from
+  its environment and is in test mode again. This is the standing rule about test-mode short-circuits (`CLAUDE.md`),
+  one process further down.
+- **Resolution:** clear those variables in the environment the worker inherits, as well as patching the property.
+- **Evidence:** session notes, 2026-10-03.
+
+## EXP-028 — a soak or leak test that counts database connections flakes in the full suite
+
+**Status:** Verified · **Category:** Testing
+
+- **Cause:** it counted every connection in the database, so other tests' connections moved the number.
+- **Resolution:** record the pid of the connection under test and watch only that one.
+- **Evidence:** #797's soak, fixed in #798.
+
+## EXP-029 — a test plugin under `apps.*` loads the real monolith's code
+
+**Status:** Verified · **Category:** Testing · **Scope:** a host with the monolith installed editable
+
+- **Cause:** `apps` resolves through an editable install of `aindy-apps-monolith`.
+- **Resolution:** a first-party test plugin needs a temporary `apps` package placed in `sys.modules`. Note also that a
+  module-scoped fixture tears down before a conftest autouse fixture does.
+- **Evidence:** session notes, 2026-09-26 to 10-02; the editable install was still present on 2026-12-11.
+
+## EXP-030 — a guest `print` is missing from the worker's captured stdout
+
+**Status:** Verified · **Category:** Testing · Nodus
+
+- **Cause:** guest `print` writes to nodus-lang's own result buffer, not the worker process's stdout.
+- **Resolution:** assert on state the guest sets (`set_state(...)`), never on printed text.
+- **Evidence:** session notes, 2026-09-16; seen again proving GUEST-CONFINE-2 (2026-12-07).
+
+## EXP-031 — a small route test file takes ~90 s
+
+**Status:** Unverified · **Category:** Testing
+
+- **Symptom:** a 9-test route file through `runtime_only_app` took about 90 s.
+- **Suspected cause:** each emitted event waits on a Redis timeout, about 2 s each. Not re-measured since.
+- **Resolution:** run such files in the background with output to a file; measure before optimising.
+- **Evidence:** session notes, 2026-09-17.
+
+## EXP-032 — an `integration` test skips locally because there is no Postgres
+
+**Status:** Verified · **Category:** Testing
+
+- **Cause:** `pytest.mark.integration` skips the whole test without live Postgres (see `CLAUDE.md`).
+- **Resolution:** for a multi-instance test that does not need Postgres semantics, copy the file into `tests/unit/`
+  with the marker removed, run it, then delete the copy. CI is still the judge.
+- **Evidence:** session notes, 2026-09-15.
+
+## EXP-033 — trying a new dependency version breaks the dev environment
+
+**Status:** Verified · **Category:** Tooling
+
+- **Resolution:** don't upgrade in place. Either `pip install --target <scratch> <pkg>==<v>` and put only the new
+  packages on `PYTHONPATH` (the whole target shadows pydantic and others), or `pip download --no-deps`, unzip the
+  wheel, and run `python -I` with that folder first on `sys.path`.
+- **Evidence:** session notes, 2026-11-17 and 2026-12-07 (nodus-lang upgrades).
+
+## EXP-034 — `Runtime Docs Validation` fails in CI and there is no local command for it
+
+**Status:** Verified · **Category:** CI
+
+- **Resolution:** the check is inline Python in the docs job of `.github/workflows/runtime-ci.yml`. Copy it to a file
+  and run it from the repo root.
+- **Evidence:** session notes, 2026-11-17.
+
+## EXP-035 — a bug appears only in the installed wheel or the container, not in a checkout
+
+**Status:** Verified · **Category:** Diagnosis · Docker
+
+- **Cause:** a wheel install is read-only and runs as the non-root `aindy` user; a checkout is neither (see EXP-020).
+- **Resolution:** `docker build` the Dockerfile (it installs the pinned PyPI release) and run the probe mounted
+  read-only with a dummy `DATABASE_URL` and `SECRET_KEY`; the worker imports without a database. To test a branch
+  wheel, install it as root into a container from that image, `docker commit`, then run as `aindy`. For a hand probe
+  through `run_one`, set `NODUS_RUN_STATE_ROOT` to a temp dir and `NODUS_WORKFLOW_STORE_BACKEND=sqlite`.
+- **Evidence:** session notes, 2026-11-22 to 11-29.
+
+## EXP-036 — unsure whether a route is live on the app: `/platform/...` answers 200 for anything
+
+**Status:** Verified · **Category:** Diagnosis
+
+- **Resolution:** probe from inside the app's API container without a token:
+  `docker exec <api> sh -c "curl -s -o /dev/null -w %{http_code} http://127.0.0.1:8000<path>"`. 401 means the route is
+  served; 404 means it is not. Never probe a path under `/platform/`: the SPA fallback answers 200 there.
+- **Evidence:** session notes, 2026-11-29 and 2026-12-07.

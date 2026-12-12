@@ -1,7 +1,7 @@
 ---
 title: "Nodus Developer Guide"
 api_version: "1.0"
-last_verified: "2026-12-07"
+last_verified: "2026-12-11"
 status: current
 owner: "platform-team"
 ---
@@ -458,6 +458,9 @@ normally.
 | err records | `"error"` |
 
 Check stdlib return values with `type(result) == "error"` before accessing their fields.
+
+There is **no conditional expression**: neither `c ? a : b` nor `if` used as an expression
+parses (checked on nodus-lang 6.6.1). Assign inside an `if` statement instead.
 
 ---
 

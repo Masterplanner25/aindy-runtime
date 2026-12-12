@@ -1,6 +1,6 @@
 ---
 title: "Upgrading aindy-runtime"
-last_verified: "2026-11-17"
+last_verified: "2026-12-11"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -142,6 +142,18 @@ carries the checklist: if runtime-owned schema changed, the handoff *says so and
 step*; if a route started enforcing a scope, the handoff *names the scopes*; and say which
 `Upgrade Path Guard` case applied — on a release with no schema change it passes trivially, so
 "the guard was green" means different things.
+
+Four more conventions, each learned the hard way:
+
+- **The verification block names the table to read after a run**, not the output to expect.
+  The app checks state; an expected-output line goes stale with the first change to the output.
+- **When an app FR closes in `TECH_DEBT.md`, the next handoff says so.** FR-6 stayed open in the
+  app's register for months because no handoff told them.
+- **Cite the app's report by quoting its heading**, not only a section number. Four releases cited
+  the wrong section.
+- **Keep confirm lines free of database imports.** On a host with Windows Application Control,
+  importing `nodus_adapter` loads psycopg2's DLL, which can be blocked (as pydantic-core's was,
+  EXP-002); the confirm line then fails for a reason unrelated to the release.
 
 Two handoffs were written and later found wrong in the field: 2.0.0 (the backfill did not run on
 wheel installs — corrected by 2.0.1) and 2.1.0 (said *"nothing to backfill"* on the release that

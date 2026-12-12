@@ -1,7 +1,7 @@
 ---
 title: "Trusting a Green Check — the catalogue of ways a check looked green and was not"
 api_version: "1.0"
-last_verified: "2026-09-16"
+last_verified: "2026-12-11"
 status: current
 owner: "platform-team"
 ---
@@ -145,6 +145,21 @@ runtime mechanism rather than a test.
   tests fail. This is cheap and it is the only check that a test asserts anything: a first-draft
   wire suite scored 4/7, because the absence-assertion passed with the wire broken. **A test
   asserting an absence needs a liveness control** or it is vacuous by construction.
+  How to run one without leaving damage behind:
+  - Apply the mutation with Python's literal `str.replace` and assert the count is 1. Perl
+    `s///` treats `(` as a group and silently applied nothing.
+  - Keep a copy of the file to restore from. Run each mutant in the foreground with a timeout.
+    Afterwards, grep the source for the mutant text: a run killed for low memory left mutants
+    in the source three times.
+  - Judge the run by its exit code or its `FAILED` lines. With `-q`, this repo's conftest
+    prints no summary line.
+- **Before encoding a census guard, run its census as a throwaway script.** Print every hit
+  with its classification and read the false positives, then write the guard. That is how the
+  session-commit survey found its fourth instance (SESSION-COMMIT-1).
+- **To prove CI ran your new tests, read coverage, not test names.** A `-q` run prints no names.
+  `Runtime Contracts` runs with `--cov-report=term-missing`: the new lines must be absent from
+  the `Missing` column of the module they cover. When confirming by the count of progress
+  dots, note that CI's log prints them twice.
 - **A new test file must be selected by some job.** Under `tests/unit/` this is now automatic —
   `tests/unit/conftest.py` applies `runtime_only` to every item that does not already carry it
   or a marker handing it to another job (CI-MARKER-1) — so write `pytestmark` for readability,

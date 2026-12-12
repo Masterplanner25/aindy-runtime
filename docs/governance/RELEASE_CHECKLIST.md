@@ -1,6 +1,6 @@
 ---
 title: "Runtime Release Checklist"
-last_verified: "2026-12-07"
+last_verified: "2026-12-11"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -221,6 +221,23 @@ Skipped tests (Linux-only controls on non-Linux backends) do not block the gate.
 pre-release run. Include platform, Docker version, image digest, commit, and the summary line
 from the test output. The artifact `tests/sandbox/sandbox_escape_results.json` is the
 machine-readable record.
+
+### 16a. Checking the published release (for the gate entry)
+
+How each fact in a `SANDBOX_ESCAPE_AUDIT.md` gate entry is obtained:
+
+- **Before tagging:** `git rev-parse <sha>^{tree}` equals the tree of the PR head that went
+  green. A squash merge can produce a different tree from the commit CI tested.
+- **The release date** is the UTC date of the cut, not the local one.
+- **The wheel:** `python -m pip download --no-cache-dir --no-deps aindy-runtime==X.Y.Z -d C:/path`.
+  Use a Windows-style `-d` path: a `/c/...` path from Git Bash silently lands elsewhere. Read
+  `METADATA` with `python -I` (version, pins), check the fix is present, and confirm no stray
+  directory such as `.nodus/` shipped.
+- **Boot Smoke's attempt number:** `grep -oE "installed .* on attempt [0-9]+"` in that job's log.
+- **The sandbox run on the tag:** grep its log for `passed` and `sha256:`. Compare the image
+  digest with the previous entry and say when it moved.
+- **The advisory lookup:** a GHSA that `gh api advisories/<id>` cannot find may be repo-level or a
+  draft: `gh api repos/<owner>/<repo>/security-advisories/<id>`.
 
 ---
 
