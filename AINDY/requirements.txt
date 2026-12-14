@@ -61,7 +61,7 @@ passlib==1.9.6
 bcrypt==5.1.0
 slowapi==0.1.10
 pytest-cov==7.1.0
-ruff==0.17.2
+ruff==0.17.7
 apscheduler==3.11.3
 tenacity==9.2.1
 tzlocal==5.4.5
