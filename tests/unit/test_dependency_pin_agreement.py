@@ -223,6 +223,23 @@ def test_the_workflow_census_finds_the_nodus_install_sites():
         assert len(found) >= 2, f"expected >= 2 workflow install sites for {package}, found {found}"
 
 
+def test_lint_steps_read_the_ruff_pin_instead_of_repeating_it():
+    """ruff is not in `pyproject.toml`, so the census above skips it, and both lint jobs sat on a
+    literal 0.15.6 while Dependabot moved `requirements.txt` to 0.17.7: no bump was ever linted with.
+    """
+    assert re.fullmatch(r"==[0-9.]+", _requirements_pins().get("ruff", "")), "ruff must be pinned exactly"
+    readers = []
+    for path in sorted(_WORKFLOWS.glob("*.y*ml")):
+        code = "\n".join(
+            line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#")
+        )
+        assert not re.search(r"ruff\s*[=<>~!]=?\s*[0-9]", code), f"{path.name} repeats a ruff version"
+        if "ruff check" in code:
+            assert "grep -E '^ruff==' AINDY/requirements.txt" in code, f"{path.name} lints without reading the pin"
+            readers.append(path.name)
+    assert {"runtime-ci.yml", "publish.yml"} <= set(readers), f"lint jobs not found: {readers}"
+
+
 # --------------------------------------------------------------------------------------
 # ★ Is the pin actually installable alongside everything else we install?
 # --------------------------------------------------------------------------------------

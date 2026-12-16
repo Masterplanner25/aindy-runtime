@@ -78,7 +78,11 @@ jobs:
           python-version: "3.11"
 
       - name: Install Ruff
-        run: python -m pip install ruff==0.15.6
+        # Read the pin, never repeat it: a literal here sat at 0.15.6 while Dependabot moved
+        # requirements.txt to 0.17.7, so no ruff bump was ever linted with.
+        run: |
+          spec="$(grep -E '^ruff==' AINDY/requirements.txt)"
+          python -m pip install "$spec"
 
       - name: Lint
         run: python -m ruff check AINDY tests --config AINDY/ruff.toml
