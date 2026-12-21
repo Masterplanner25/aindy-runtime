@@ -33,7 +33,7 @@ psycopg2==2.9.13
 pgvector==0.5.1
 pydantic==2.14.4
 pydantic-settings==2.15.0
-pymongo==4.19.0
+pymongo==4.20.3
 pyphen==0.19.0
 python-dateutil==4.0.0
 python-dotenv==1.2.4
