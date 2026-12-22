@@ -2946,3 +2946,33 @@ to `d60601c`'s. No Dependabot alert was open just before the tag.
   nodus-lang==6.7.0`, no `.nodus/` entry, and the code for #1064 and #1066.
 - Boot Smoke on the published wheel installed on **attempt 1**.
 - The GitHub release is non-draft (06:17Z on 2026-12-11).
+
+## Entry 072 — 2026-12-22
+
+**Trigger:** `v2.45.1` release tag (`sandbox-escape-linux.yml`, run `50972221721`).
+**Commit:** `7055d0e` (release PR #1094's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586`. **★ The digest changed:** Entry 071 ran on
+`sha256:a10f809a…`. The tag floats, so upstream's rebuild was pulled; nothing here selected it.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 7.49s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `50972221721`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.45.0..v2.45.1` over `sandbox_runner.py`,
+`sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/` and `sandbox-escape-linux.yml` is empty.
+`publish.yml` changed only in the lint job's `Install Ruff` step, which now reads the pin from `requirements.txt`
+(#1081); it installed ruff 0.17.8 and passed.
+
+**Near the boundary, recorded so nobody reads it as inside.** This is a dependency release (#1080, #1093). pymongo
+4.19.0 → 4.20.3 carries four upstream CVE fixes, cryptography moved 50 → 51; neither touches the container sandbox.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `7055d0e`'s. No Dependabot alert was open just before the tag.
+
+**Publish (run `50972221709`):**
+- The `production` environment gate was passed.
+- The wheel read back from PyPI (sha256 `f480f6ec3a9b9d5a…`) carries `Version: 2.45.1`, `Requires-Dist:
+  pymongo==4.20.3`, `cryptography==51.0.1`, `opentelemetry-api==1.46.2`, `nodus-lang==6.7.0`, and no `.nodus/` entry.
+- Boot Smoke on the published wheel installed on **attempt 1**.
+- The GitHub release is non-draft (04:38Z on 2026-12-22).
