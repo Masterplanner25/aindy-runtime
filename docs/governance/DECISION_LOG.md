@@ -2678,3 +2678,16 @@ nodus absorbs a step's `throw` and reports it only in the return value. The appe
 
 **Related Docs**
 - `AINDY/runtime/nodus_workflow_registry.py` (`_INVOCATION`); `tests/unit/test_flow_graph_step_failure.py`; `docs/runtime/NODUS_WORKFLOW_CONTRACT.md` §5; `TECH_DEBT.md` `FLOW-GRAPH-FAILURE-1`
+
+### DEC-150
+**Status:** `accepted` (2026-12-22 — the owner: "We'll switch it on in the next release")
+
+**Decision — `AINDY_MEMORY_EXPAND_SIMILAR` defaults ON. The semantic half of memory expansion (`POST /memory/nodes/expand`, and recall with `expand_results: true`) returns similar nodes above the `AINDY_MEMORY_EXPAND_MIN_SIMILARITY` floor (0.75) without any setting. Only `0`, `false`, `no` or `off` turn it off. This is DEC-122's D2 second step.**
+
+**Why**
+DEC-122 shipped the switch off in 2.33.0, the release that took pgvector 0.5.1, and named this flip as its own decision in a later release (DEC-106's one-default-change-per-release rule). The evidence it named is in CI: `tests/integration/test_memory_expand_semantic.py` on PostgreSQL (switch off returns nothing and queries nothing; on, it returns the near node, the floor drops the far one, and another user's node is never returned) and `test_work_budget.py` (1 + n queries). An app soak could add nothing, because the app calls neither expansion path.
+
+**Not settled:** whether 0.75 suits a given embedding model. The 2.33.0 handoff asked the app for real `similarity` values, and none came back. The floor stays configurable. The flip was later listed as "on hold" in session notes, but no decision or reason for a hold was ever recorded; this decision replaces that note.
+
+**Related Docs**
+- `AINDY/db/dao/memory_node_dao.py` (`expand_similar_enabled`); `tests/unit/test_memory_expand_similar_default.py`; `docs/design/MEM_EXPAND_SEMANTIC_DESIGN.md` §7; `TECH_DEBT.md` `MEM-EXPAND-DEAD-1`; DEC-122
