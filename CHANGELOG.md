@@ -4,6 +4,47 @@
 
 _Nothing yet._
 
+## 2.45.1 — 2026-12-22
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.45.1.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). Dependency changes only; no ui-kit or
+aindy-sdk release.
+
+- **pymongo 4.19.0 → 4.20.3 carries four upstream CVE fixes**, including an over-read in the BSON C extension.
+  Exposure needs a hostile or impersonated Mongo server; Mongo is optional in the runtime.
+- **cryptography 50 → 51** (major). Data sealed or signed under 50 opens under 51; nothing to re-encrypt.
+- **OpenTelemetry 1.46.2:** a `grpcs://` or `tls://` OTLP endpoint now really uses TLS (it was plaintext), and a
+  missing certificate file turns tracing off with a warning.
+- **uvicorn 0.56.0:** access logs show the request path as sent (`/one%2Ftwo`), not decoded.
+
+### Fixed — pymongo 4.19.0 → 4.20.3: upstream security fixes (#1093)
+
+- pymongo 4.20.1 and 4.20.2 fix four CVEs, according to the upstream changelog: the C-extension BSON decoder could read past the end of its buffer on a truncated array (CVE-2026-135898); OCSP stapled-response handling was hardened (CVE-2026-135146); parse-error messages are sanitised (CVE-2026-129927); and credential validation was improved (CVE-2026-129926). On the day of this change OSV listed none of them against 4.19.0, so `pip-audit` would not have flagged them.
+- Exposure in the runtime is narrow. Mongo is optional (`AINDY/db/mongo_setup.py`), and the driver decodes replies only from the server in `MONGO_URL`, so the decoder bug needs a hostile or impersonated Mongo server.
+- Other changes in 4.20: the client handshake metadata reports a detected coding agent; the beta `*PREVIEW` encryption query types and the deprecated `text_opts` / `TextOpts` were removed (the runtime uses neither); GridFS by-name methods raise `TypeError` on a non-string filename.
+
+### Changed — dependency batch 2026-12-15 (#1080)
+
+- **cryptography 50.0.1 → 51.0.1** (major). The runtime uses Fernet/MultiFernet (stored MCP OAuth client secrets), AES-GCM (per-user provider keys) and Ed25519 (extension signing); data sealed or signed under 50.0.1 was checked to open and verify under 51.0.1, so nothing needs re-encrypting. Upstream changes to know about if your app code uses them: DSA is deprecated, X.509 parsing is stricter, and the `*_into` methods refuse overlapping buffers. Wheels now carry OpenSSL 4.1.1.
+- **httpx2 and httpcore2 2.16.2 → 2.18.1**, moved together because httpx2 pins its httpcore2 exactly. This is the transport under the OpenAI and DeepSeek clients. `iter_lines()` now refuses a single line over 1,048,576 characters, `Proxy-Authorization` is dropped on cross-origin redirects, and transport options such as `retries` now apply to HTTP proxies instead of being silently ignored. On Python 3.13+ on Linux the default TLS context is stricter, so a non-compliant internal CA in front of a provider can be refused.
+- **uvicorn 0.54.0 → 0.56.0.** Access logs now show the request target as the client sent it (`/one%2Ftwo`, previously `/one/two`), so a log filter that matches decoded paths needs a look. Keep-alive requests no longer wait about 40 ms with several workers on the asyncio loop. New, off by default: `--limit-connection-max-age`.
+- ruff 0.17.2 → 0.17.7 and setuptools 84.1.0 → 84.2.1 (`AINDY/requirements.txt` only).
+- Platform UI: vite 8.4.1 → 8.4.2 (rolldown 1.3.4 → 1.4.0), postcss 8.5.34 → 8.5.35. The UI reaches containers only with a release.
+- Native crate: cc 1.13.0 → 1.14.0 (build-time only), chrono 0.4.45 → 0.4.46, serde 1.0.229 → 1.0.230.
+- No security fix in this batch: OSV lists no advisory against the Python versions main pinned before it, and the repository had no open Dependabot alert.
+
+### Fixed — the lint checks now run the ruff version we pin (#1081)
+
+- Runtime Lint and the publish workflow's lint job installed a literal `ruff==0.15.6`, while `AINDY/requirements.txt` had moved to 0.17.7. A green lint check on a ruff bump therefore said nothing about the new version. Both jobs now read the pin from `requirements.txt`, and `test_dependency_pin_agreement.py` fails if a workflow repeats a ruff version. The tree passes 0.17.7 with no code change.
+
+### Changed — dependency batch 2026-12-21 (#1093)
+
+- **opentelemetry 1.46.1 → 1.46.2** (api, sdk, exporter-otlp-proto-grpc) and **instrumentation-fastapi 0.67b1 → 0.67b2**. The runtime builds its OTLP exporter with `insecure=True`. Before this release, pointing `OTEL_EXPORTER_OTLP_ENDPOINT` at a `grpcs://` or `tls://` URL still produced a plaintext connection; it now uses TLS. A missing `OTEL_EXPORTER_OTLP_CERTIFICATE` file now raises instead of being skipped, and `platform_layer/otel.py` catches that: tracing turns off with an `[otel] OTLP exporter setup failed` warning, and the app keeps running. Baggage header scanning is now bounded.
+- click 8.5.0 → 8.5.1 (fixes only; `Argument.get_help_record()` now always returns a tuple). charset-normalizer 3.5.2 → 3.5.3 (detection fixes; the legacy `detect()` now reports `ISO-8859-1` for Latin-1).
+- ruff 0.17.7 → 0.17.8 (`AINDY/requirements.txt` only). 0.17.8 turns on more rules by default; `AINDY/ruff.toml` selects `E,F,W` explicitly, so CI's lint is unchanged.
+- Platform UI: typescript 7.0.2 → 7.1.2, vite 8.4.2 → 8.4.4, react-router-dom 7.18.7 → 7.18.8, @types/react 19.3.3 → 19.3.4. The UI reaches containers only with a release.
+- Native crate: cc 1.14.0 → 1.15.0 (build-time only).
+
 ## 2.45.0 — 2026-12-11
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.45.0.md`.
