@@ -534,6 +534,12 @@ jobs:
         working-directory: platform
         run: npm ci
 
+      # `vite build` strips types without checking them, so before this step nothing
+      # type-checked the UI (PLATFORM-TYPECHECK-1).
+      - name: Type-check platform UI
+        working-directory: platform
+        run: npm run typecheck
+
       - name: Build platform UI
         working-directory: platform
         run: npm run build

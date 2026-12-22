@@ -17778,7 +17778,15 @@ are stored, so no payload value can fail the request it describes. Tests: `test_
 
 ## PLATFORM-TYPECHECK-1 — the platform UI does not type-check, and no check runs `tsc`
 
-**Status:** Open — 🟡 P3. Found 2026-12-21 while batching Dependabot #1083–#1092 (#1093).
+**Status: CLOSED (2026-12-22).** ui-kit 2.1.2 (aindy-ui-kit #8) types the hooks: JSDoc on both contexts, the value
+types exported from the entry, and `src/context/hookTypes.test.ts`, which fails ui-kit's own `tsc --noEmit` if a hook
+returns `never` again. Here: `platform/` moves to `@aindy/ui-kit ^2.1.2`, `src/vite-env.d.ts` references
+`vite/client` (the `.css` import), and `Platform UI Build` runs `npm run typecheck` (`tsc --noEmit -p .`) before the
+build, at 0 errors. Mutation-checked: dropping `vite-env.d.ts` gives 1 error, ui-kit 2.1.1 gives 10. What remains:
+`platform/tsconfig.json` has `strict: false` and `checkJs: false`, so the `.jsx` components are still unchecked;
+that is a choice, not this defect. The app's `client/` also consumes the kit and never type-checks.
+
+Found 2026-12-21 while batching Dependabot #1083–#1092 (#1093). The record below is the entry as filed.
 
 **What.** `npx tsc --noEmit -p .` in `platform/` reports 11 errors. They are identical on typescript 7.0.2 and 7.1.2,
 so no bump caused them. `Platform UI Build` runs `vite build` only, which strips types without checking them, so
