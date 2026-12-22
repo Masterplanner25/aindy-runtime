@@ -3,7 +3,8 @@
 It returned ``[]`` on every call for as long as it existed: pgvector 0.4.2 read a stored embedding
 back as a ``numpy.ndarray`` and ``_embedding_is_usable`` accepts only a ``list``. No test noticed in
 either direction. pgvector 0.5.x reads a ``list``, so the half is now behind
-``AINDY_MEMORY_EXPAND_SIMILAR`` (default off) with a similarity floor.
+``AINDY_MEMORY_EXPAND_SIMILAR`` (default on since DEC-150; off in 2.33.0 by DEC-122) with a
+similarity floor.
 
 Only Postgres runs the pgvector ``<=>`` query; SQLite would test the Python fallback alone.
 """

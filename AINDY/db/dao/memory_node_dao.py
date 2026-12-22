@@ -64,14 +64,16 @@ def _owner_only_scope(query, user_id):
 
 # MEM-EXPAND-DEAD-1 (DEC-122): the semantic half of expand(). It returned [] on every call while
 # pgvector read embeddings back as an ndarray; on pgvector 0.5.x it works, so it is switched.
+# Off by default in 2.33.0 (the release that took the pgvector bump), on by default since DEC-150.
 _EXPAND_SIMILAR_DEFAULT_MIN = 0.75
 
 
 def expand_similar_enabled() -> bool:
-    """``AINDY_MEMORY_EXPAND_SIMILAR``: default OFF; ``1`` / ``true`` / ``yes`` / ``on`` enable it."""
+    """``AINDY_MEMORY_EXPAND_SIMILAR``: default ON (DEC-150); only ``0`` / ``false`` / ``no`` /
+    ``off`` disable it. Unset, empty or any other value leaves it on."""
     import os
 
-    return os.getenv("AINDY_MEMORY_EXPAND_SIMILAR", "").strip().lower() in {"1", "true", "yes", "on"}
+    return os.getenv("AINDY_MEMORY_EXPAND_SIMILAR", "").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def expand_min_similarity() -> float:

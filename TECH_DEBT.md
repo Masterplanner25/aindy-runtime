@@ -5955,7 +5955,11 @@ scan counter, so the true query count is roughly triple that).
 
 ## MEM-EXPAND-DEAD-1 — `expand()`'s semantic half is a silent no-op; pgvector 0.5.0 would switch it on
 
-**Status:** Open — **built, switched off** (2026-11-08, #927, DEC-122). pgvector is 0.5.1 and the semantic half of
+**Status: CLOSED (2026-12-22, DEC-150).** `AINDY_MEMORY_EXPAND_SIMILAR` now defaults on; only `0`/`false`/`no`/`off`
+disable it (`tests/unit/test_memory_expand_similar_default.py`). Ships in the release after 2.45.1. What remains: whether
+the 0.75 floor suits a given embedding model is unmeasured on real data (the 2.33.0 handoff asked the app; no answer).
+
+Before DEC-150: **built, switched off** (2026-11-08, #927, DEC-122). pgvector is 0.5.1 and the semantic half of
 `expand()` sits behind `AINDY_MEMORY_EXPAND_SIMILAR` (default off) with a floor,
 `AINDY_MEMORY_EXPAND_MIN_SIMILARITY` (0.75). Its first behaviour suite is
 `tests/integration/test_memory_expand_semantic.py`, and `test_work_budget.py` holds it to 1 + n queries. **Closes with

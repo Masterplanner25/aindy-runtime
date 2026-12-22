@@ -257,7 +257,6 @@ A soak assertion must not be stricter than the contract.
 - **SCOPE-NAMING-1** — P3: `enforce_api_key_scope` gates every caller. Not renamed on purpose — a missed call site on a security dependency fails OPEN.
 - **INITIATOR-IDENTITY-1** — *(OpenClaw)* initiating identity ≠ authenticated one; an asserted subject may only CONSTRAIN, never a `User` row. Design APPROVED (DEC-145), unbuilt; P0 when an inbound consumer serves people other than its operator.
 - **DISPATCH-ADMISSION-1** — deferred. Do NOT build a general hook system in the kernel process (Tier 1 only).
-- **MEM-EXPAND-DEAD-1** — `expand()`'s similar half returned `[]`. Built on 0.5.1, switched off (DEC-122); open for the flip.
 - **LOCKFILE-PLATFORM-1** — a Windows lockfile cannot satisfy Linux `npm ci`; `Platform Lockfile` workflow regenerates. Verify with `npm ci`, never `npm install` + build.
 - **DEP-UPGRADE-DEFERRED-1** — otel packages are version-locked; hand-align and `pip install --dry-run`. react-router 7→8 waits on a ui-kit release. openai 3: mock via `tests/fixtures/sdk_transport.py`.
 - **C3** — non-Linux strong sandbox (C2 closed). `C3_NON_LINUX_STRONG_SANDBOX_PLAN.md`.
@@ -306,6 +305,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - Strict idempotency: lock waiters, syscall default ON, tool default ON: DEC-140 DEC-141 DEC-148
 - memory.similar; sandbox argv; Trace Graph page; initiator subject; passlib fork; bcrypt 72 bytes: DEC-142 DEC-143 DEC-144 DEC-145 DEC-146 DEC-147
 - A failed flow-graph step fails the run: DEC-149
+- Memory expansion's similar half on by default: DEC-150
 
 ### Standing rule — not an item
 
