@@ -17775,3 +17775,25 @@ request's session, so the route answered 500. With no `request_metrics` rows it 
 **What shipped.** Both of the app's options. The node returns ISO text, and `system_event_service._json_safe` (the one
 place a `SystemEvent` payload is written) is now total: dates, decimals, enums, sets, NaN/Infinity and any unknown type
 are stored, so no payload value can fail the request it describes. Tests: `test_fr71_observability_requests.py`.
+
+## PLATFORM-TYPECHECK-1 — the platform UI does not type-check, and no check runs `tsc`
+
+**Status:** Open — 🟡 P3. Found 2026-12-21 while batching Dependabot #1083–#1092 (#1093).
+
+**What.** `npx tsc --noEmit -p .` in `platform/` reports 11 errors. They are identical on typescript 7.0.2 and 7.1.2,
+so no bump caused them. `Platform UI Build` runs `vite build` only, which strips types without checking them, so
+nothing has seen them.
+
+- **10 of the 11 come from ui-kit.** `@aindy/ui-kit` 2.1.1 ships `useAuth(): never` and `useSystem(): never` in
+  `dist/context/*.d.ts`. Its contexts are JavaScript (`src/context/AuthContext.jsx`, `SystemContext.jsx`) built with
+  `createContext(null)`, and each hook throws when the value is null, so the declaration generator infers `never`. Every
+  caller here (`PlatformApp.tsx`, `LoginPage.tsx`, `NotAdmin.tsx`, `PlatformShell.tsx`) then reads `.runtime`,
+  `.email` or calls a function on `never`. The fix is in ui-kit: type the context value (JSDoc or a `.d.ts`) and release.
+- **1 is local:** `src/platform.tsx` imports `./platform.css` and the project declares no type for `.css` modules
+  (TS2882). A `vite/client` types reference, or a `declare module "*.css"`, fixes it.
+
+**Why it matters.** Because ui-kit's hooks are typed `never`, TypeScript accepts any property name on them, so a
+misspelt field compiles. A green UI build has never meant the UI type-checks.
+
+**Closes when** ui-kit publishes typed hooks, the CSS declaration lands, and `tsc --noEmit` runs in `Platform UI Build`
+with zero errors. Add the check only after the count is zero, so it is not born red.
