@@ -128,6 +128,15 @@ def generate_embedding(text: str) -> list:
             ) from e
         except Exception as e:
             last_exc = e
+            from AINDY.platform_layer.llm_client import is_quota_exhausted
+
+            if is_quota_exhausted(e):
+                # FR-72 (DEC-151): the account has no credits; another attempt cannot succeed.
+                embedding_generation_total.labels(outcome="failure").inc()
+                embedding_generation_latency_seconds.observe(time.perf_counter() - started_at)
+                raise EmbeddingFailedError(
+                    f"Embedding generation failed: the provider account has no credits: {e}"
+                ) from e
             logger.warning(
                 "[EmbeddingService] embedding attempt %s/%s failed: %s",
                 attempt + 1,

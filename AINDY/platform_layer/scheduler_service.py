@@ -840,6 +840,10 @@ def _process_pending_memory_embeddings() -> None:
                 result.get("completed", 0),
                 result.get("deferred", 0),
             )
+        if result.get("stopped") == "circuit_open":
+            logger.warning(  # FR-72 (DEC-151)
+                "Pending memory embedding sweep stopped: the provider's circuit is open"
+            )
     except Exception as exc:
         logger.warning("Pending memory embedding sweep failed: %s", exc)
 

@@ -57,6 +57,10 @@ def _is_retryable(exc: BaseException) -> bool:
         exc = exc.__cause__
     if isinstance(exc, CircuitOpenError):
         return False
+    from AINDY.platform_layer.llm_client import is_quota_exhausted
+
+    if is_quota_exhausted(exc):  # FR-72 (DEC-151): a 429 with no credits is not a rate limit
+        return False
     type_name = type(exc).__name__
     if type_name in {"APIConnectionError", "APITimeoutError", "RateLimitError"}:
         return True

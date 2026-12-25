@@ -38,6 +38,42 @@ class LLMBudgetExceededError(LLMCallError):
         self.cap = cap
 
 
+def _walk_causes(exc: BaseException | None, *, depth: int = 8):
+    seen = 0
+    while exc is not None and seen < depth:
+        yield exc
+        exc = exc.__cause__ or exc.__context__
+        seen += 1
+
+
+def is_circuit_refusal(exc: BaseException | None) -> bool:
+    """True when a breaker refused the call, anywhere down ``exc``'s causes (FR-72, DEC-151).
+
+    A refused call never left the process. Callers rewrap it (``EmbeddingFailedError`` from a
+    ``CircuitOpenError``), so the check walks the chain. Bounded; never raises.
+    """
+    return any(isinstance(e, CircuitOpenError) for e in _walk_causes(exc))
+
+
+def is_quota_exhausted(exc: BaseException | None) -> bool:
+    """True when the provider said the account has no credits left (FR-72, DEC-151).
+
+    OpenAI answers that as a ``429`` with code ``insufficient_quota``: a ``RateLimitError`` by
+    type, but not a rate limit. Retrying it seconds later cannot succeed, so it is not retryable.
+    Matched on the SDK's ``code``, else on the text. Bounded; never raises.
+    """
+    for e in _walk_causes(exc):
+        if getattr(e, "code", None) == "insufficient_quota":
+            return True
+        try:
+            text = str(e).lower()
+        except Exception:  # pragma: no cover
+            continue
+        if "insufficient_quota" in text or "no credits remaining" in text:
+            return True
+    return False
+
+
 def find_budget_refusal(exc: BaseException | None, *, depth: int = 8) -> "LLMBudgetExceededError | None":
     """The ``LLMBudgetExceededError`` behind ``exc``, walking ``__cause__``/``__context__``.
 

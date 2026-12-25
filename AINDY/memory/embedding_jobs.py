@@ -178,11 +178,15 @@ def process_embedding_job(payload: dict[str, Any], db):
         db.add(memory_node)
         db.commit()
         db.refresh(memory_node)
+        from AINDY.platform_layer.llm_client import is_circuit_refusal
+
         return {
             "memory_id": str(memory_node.id),
             "embedding_pending": memory_node.embedding_pending,
             "embedding_status": memory_node.embedding_status,
             "error": str(exc),
+            # FR-72 (DEC-151): the provider's breaker refused the call; the sweep stops on it.
+            "circuit_open": is_circuit_refusal(exc),
         }
 
 
@@ -202,6 +206,7 @@ def process_pending_embeddings(*, limit: int = EMBEDDING_SWEEP_LIMIT, db: Sessio
         processed = 0
         completed = 0
         deferred = 0
+        stopped: str | None = None
         completed_ids: list[str] = []
         for row in pending_rows:
             result = process_embedding_job(
@@ -217,6 +222,12 @@ def process_pending_embeddings(*, limit: int = EMBEDDING_SWEEP_LIMIT, db: Sessio
             else:
                 completed += 1
                 completed_ids.append(str(row.id))
+            if result.get("circuit_open"):
+                # FR-72 (DEC-151): the provider's breaker is open, so every later node in this run
+                # would be refused too. Stop; the next run (one minute) tries the oldest node again,
+                # and that call is the breaker's probe once its recovery window has passed.
+                stopped = "circuit_open"
+                break
         # FR-56 — a node the sweep just embedded may still have an embedding job row that
         # never ran; close it, or it holds an admission slot forever. Never fatal to the sweep.
         logs_closed = 0
@@ -232,6 +243,7 @@ def process_pending_embeddings(*, limit: int = EMBEDDING_SWEEP_LIMIT, db: Sessio
             "completed": completed,
             "deferred": deferred,
             "logs_closed": logs_closed,
+            "stopped": stopped,
         }
     finally:
         if owns_session:

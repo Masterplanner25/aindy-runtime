@@ -17809,3 +17809,27 @@ misspelt field compiles. A green UI build has never meant the UI type-checks.
 
 **Closes when** ui-kit publishes typed hooks, the CSS declaration lands, and `tsc --noEmit` runs in `Platform UI Build`
 with zero errors. Add the check only after the count is zero, so it is not born red.
+
+## FR-72 — with the OpenAI circuit open, the embedding sweep kept calling every minute, and each refusal was two audit events 🟠 P2 (app-filed 2026-12-25, runtime 2.45.1)
+
+**Status: OPEN — built (DEC-151), unreleased.** Closes when the app reports it live on the server.
+
+**What the app saw.** Its OpenAI account ran out of credits on 2026-12-25 10:38Z (credits expected about 2027-01-07)
+and the breaker opened. In one hour: 1,478 `external.call.started`, 1,478 `external.call.failed`, 1,475
+`error.external_call`, every error "Circuit 'openai' is open; rejecting call"; 294 nodes pending. The two failure types
+are audit class, never pruned: ~3,000 rows an hour, ~1M (~800 MB) over the outage, against a 403k-row table.
+
+**What was wrong.** (1) `process_pending_embeddings` (every minute, `EMBEDDING_SWEEP_LIMIT = 25`) tried every node
+whatever the first one's error. (2) The breaker sits inside `perform_external_call`'s `operation`, so a refused call
+ran the failure path. (3) A no-credits `429` is a `RateLimitError`, which `_is_retryable` retried; the failed probe had
+already reopened the breaker, so the retry was refused and the refusal replaced the `429`. That is why the app saw
+only circuit errors.
+
+**What shipped (DEC-151, asks 1 and 2; ask 3 declined).** The sweep stops at the first refusal (`stopped:
+"circuit_open"`). A refusal is `external.call.rejected` (operational), with no `error.*` event. `is_quota_exhausted()`
+makes `insufficient_quota` non-retryable in the OpenAI and DeepSeek clients and in `generate_embedding`. Tests:
+`test_fr72_circuit_open_sweep.py`, driving the real provider → `perform_external_call` → breaker chain;
+mutation-checked, each of the five changed files fails it when reverted.
+
+**Remaining.** A failed probe is a real failure and stays audit: about one pair every one to two minutes while the
+account is empty. Rows already written stay; operational rows are pruned only under `AINDY_SYSEVENT_RETENTION=prune`.
