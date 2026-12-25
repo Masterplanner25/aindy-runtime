@@ -2976,3 +2976,32 @@ to `7055d0e`'s. No Dependabot alert was open just before the tag.
   pymongo==4.20.3`, `cryptography==51.0.1`, `opentelemetry-api==1.46.2`, `nodus-lang==6.7.0`, and no `.nodus/` entry.
 - Boot Smoke on the published wheel installed on **attempt 1**.
 - The GitHub release is non-draft (04:38Z on 2026-12-22).
+
+## Entry 073 — 2026-12-25
+
+**Trigger:** `v2.46.0` release tag (`sandbox-escape-linux.yml`, run `51854343086`).
+**Commit:** `8abed5b` (release PR #1101's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586`, unchanged from Entry 072.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 10.81s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `51854343086`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.45.1..v2.46.0` over `sandbox_runner.py`,
+`sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/`, `sandbox-escape-linux.yml` and `publish.yml` is empty.
+
+**Near the boundary, recorded so nobody reads it as inside.** DEC-150 turns memory expansion's similar half on by
+default (#1098). FR-72 / DEC-151 (#1100) changes how a circuit-refused outbound call is recorded and stops the
+embedding sweep on an open circuit. Both are in-process kernel and memory paths. Neither touches the container sandbox.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `8abed5b`'s. No Dependabot alert was open just before the tag.
+
+**Publish (run `51854343082`):**
+- The `production` environment gate was passed.
+- The wheel read back from PyPI (sha256 `5e3e059626adcc1b…`) carries `Version: 2.46.0`, `Requires-Dist:
+  nodus-lang==6.7.0`, `pymongo==4.20.3`, the FR-72 `external.call.rejected` path, the platform SPA (24 files under
+  `AINDY/platform/dist/`), and no `.nodus/` entry.
+- Boot Smoke on the published wheel installed on **attempt 1**.
+- The GitHub release is non-draft (22:08Z on 2026-12-25).
