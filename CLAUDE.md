@@ -256,6 +256,7 @@ A soak assertion must not be stricter than the contract.
 - **PROGRESS-CHANNEL-1** — *(Codex)* no partial-output surface. If built: NO authority, NO effect, attaches to the trace, best-effort by contract.
 - **AGENT-STATUS-CENSUS-1** — `reject_run` writes `rejected`, absent from `AgentRunStatus`: manual recover rewrites a rejected run to `failed` (verified). Guardrails' own active tuple omits `awaiting_delegation`. Derive, never hand-write.
 - **RETRY-BACKOFF-1** — `backoff_ms` is declared on four policies and applied by no retry loop (`_sleep_before_retry` has zero callers); `/platform/flows` still reports it.
+- **RETRY-EU-METADATA-1** — `ExecutionUnit.extra["retry_policy"]` is write-only, ignores per-node/per-job overrides, and labels agent EUs high-risk. Don't rely on it.
 - **AGENT-ROUTER-MIRROR-1** — two unit tests drive the deprecated `AINDY/routes/agent_router.py`, which has drifted from the app's live router.
 - **SCOPE-NAMING-1** — P3: `enforce_api_key_scope` gates every caller. Not renamed on purpose — a missed call site on a security dependency fails OPEN.
 - **INITIATOR-IDENTITY-1** — *(OpenClaw)* initiating identity ≠ authenticated one; an asserted subject may only CONSTRAIN, never a `User` row. Design APPROVED (DEC-145), unbuilt; P0 when an inbound consumer serves people other than its operator.

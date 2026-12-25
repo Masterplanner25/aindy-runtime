@@ -17896,3 +17896,23 @@ deployed.
 **Fix shape.** Either move the two tests to `runtime_api` directly (the runtime's actual boundary) and
 delete the mirror, or keep a minimal test-only router under `tests/`. A runtime module nothing in
 production imports should not exist under `AINDY/routes/`.
+
+## RETRY-EU-METADATA-1 — `ExecutionUnit.extra["retry_policy"]` is written, never read, and wrong in two cases 🟡 P3 (found 2026-12-25, verifying `RETRY_POLICY.md`)
+
+**Status: OPEN.**
+
+`require_execution_unit()` writes a five-key `retry_policy` into every route and flow EU
+(`_resolve_policy_for_eu`). Nothing in the runtime reads it back. It is also wrong where it could
+matter: (1) `_resolve_policy_for_eu` never passes `node_max_retries` / `job_max_retries`, so a
+per-node or per-job override is reported as the default; (2) an `agent` EU without
+`extra["risk_level"]` resolves to `AGENT_HIGH_RISK` (`max_attempts=1`, `EXACTLY_ONCE`). Agent-run
+EUs are created by `ExecutionUnitService.create` with `overall_risk`, not `risk_level`, and no
+`retry_policy` at all. It also records `backoff_ms`, which no loop applies (`RETRY-BACKOFF-1`).
+`RETRY_POLICY.md` used to tell readers to rely on it.
+
+**Fix shape.** Either stop writing it, or write what the loop will actually do (pass the
+overrides, read `overall_risk`) and give it a reader. Cleanup alongside: stale comments that name
+retired symbols — `retry_policy.py`'s module docstring (`flow_engine.py`, `MAX_STEP_RETRIES`),
+`nodus_adapter.py`'s docstring (`MAX_STEP_RETRIES`), `nodus_execution_service.py`
+(`_execute_agent_step`) — and two unread leftovers in `flow_engine/node_executor.py`
+(`POLICY["max_retries"]`, `_FLOW_RETRY_POLICY`).
