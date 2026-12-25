@@ -4,6 +4,48 @@
 
 _Nothing yet._
 
+## 2.46.0 — 2026-12-25
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.46.0.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). No dependency changes in the Python package;
+no ui-kit or aindy-sdk release.
+
+- **A default changes (DEC-150): memory expansion returns similar nodes.** `POST /memory/nodes/expand` and recall
+  with `expand_results: true` now fill `similar`; they were empty before. Set `AINDY_MEMORY_EXPAND_SIMILAR=false` to
+  keep the old answers.
+- **A refused call is no longer an audit event (FR-72, DEC-151).** A call the circuit breaker refuses is
+  `external.call.rejected` (operational), not `external.call.failed` + `error.external_call`. An alert counting those
+  for a provider outage now sees only real failures. The embedding sweep stops at the first refusal, and a no-credits
+  `429` is not retried.
+- The runtime's `/platform` UI now type-checks in CI and uses ui-kit 2.1.2.
+
+### Changed — memory expansion returns similar nodes by default (DEC-150, #1098)
+
+- **Read before upgrading:** `AINDY_MEMORY_EXPAND_SIMILAR` now defaults **on**. `POST /memory/nodes/expand` and recall with `expand_results: true` return semantically similar nodes at or above `AINDY_MEMORY_EXPAND_MIN_SIMILARITY` (default 0.75, on the `1 - cosine_distance / 2` scale, where an unrelated node scores 0.5). Before this release their `similar` lists were empty: in every release before 2.33.0 because the code never worked (MEM-EXPAND-DEAD-1), and from 2.33.0 because the switch was off (DEC-122).
+- Each expanded node adds one vector query (1 + n in all). To keep the old answers, set `AINDY_MEMORY_EXPAND_SIMILAR=false`; only `0`, `false`, `no` and `off` turn it off.
+- The 0.75 floor has not been measured on a production embedding model. If similar nodes look unrelated, raise the floor.
+
+### Fixed — an open provider circuit no longer turns an outage into permanent audit rows (#1100)
+
+- **Operators: read before upgrading.** A call the circuit breaker refuses is now recorded as `external.call.rejected`
+  (operational class), not `external.call.failed` + `error.external_call` (audit, never pruned). A dashboard or alert
+  that counts `external.call.failed` or `error.*` to see a provider outage now sees only the real failures, the
+  breaker's probes; count `external.call.rejected` for refusals.
+- The embedding sweep tried all 25 pending nodes every minute while the circuit was open. It now stops at the first
+  refusal. On the app's server, with the OpenAI account out of credits, the old behaviour wrote ~3,000 audit rows an
+  hour (FR-72, DEC-151).
+- A `429` whose code is `insufficient_quota` (no credits) is no longer retried by the OpenAI and DeepSeek clients or
+  the embedding service. Retrying it was why the breaker's probe reported "circuit open" instead of the real `429`.
+- Rows written before this release stay. Operational rows are pruned only when `AINDY_SYSEVENT_RETENTION=prune`.
+
+### Fixed — the platform UI now type-checks, and `Platform UI Build` checks it (PLATFORM-TYPECHECK-1, #1097)
+
+- `Platform UI Build` ran only `vite build`, which strips types without checking them, so a green check never meant the UI type-checked. `tsc --noEmit` reported 11 errors. It now runs `npm run typecheck` before the build, at 0 errors.
+- 10 of the errors came from `@aindy/ui-kit` 2.1.1, which published `useAuth(): never` and `useSystem(): never`. `never` accepts any property access, so a misspelt field compiled. `platform/` now uses ui-kit 2.1.2, which types both hooks. The last error was the `.css` import, which now has `src/vite-env.d.ts`.
+- The `.jsx` components are still unchecked (`checkJs: false`, `strict: false`). The UI reaches containers only with a release.
+- Platform UI: es-toolkit 1.50.0 → 1.54.0 (via recharts, #1099). 1.53.1 hardened `es-toolkit/compat` against prototype pollution and code injection; recharts uses only `compat/omit` of the affected functions, on its own props, so the UI was not exposed.
+
+
 ## 2.45.1 — 2026-12-22
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.45.1.md`.
