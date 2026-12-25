@@ -1,4 +1,4 @@
-### Fixed — an open provider circuit no longer turns an outage into permanent audit rows (#PR)
+### Fixed — an open provider circuit no longer turns an outage into permanent audit rows (#1100)
 
 - **Operators: read before upgrading.** A call the circuit breaker refuses is now recorded as `external.call.rejected`
   (operational class), not `external.call.failed` + `error.external_call` (audit, never pruned). A dashboard or alert
