@@ -140,6 +140,31 @@ def perform_external_call(
         return result
     except Exception as exc:
         latency_ms = round((time.perf_counter() - started_at) * 1000, 2)
+        from AINDY.platform_layer.llm_client import is_circuit_refusal
+
+        if is_circuit_refusal(exc):
+            # FR-72 (DEC-151): the breaker refused the call; nothing left the process. It used to
+            # write `external.call.failed` + `error.external_call`, both audit (kept forever), so an
+            # outage's length became permanent rows (~3,000 an hour on the app's server).
+            # `external.call.rejected` falls under the operational `external.call.*` class.
+            emit_system_event(
+                db=active_db,
+                event_type="external.call.rejected",
+                user_id=user_id,
+                trace_id=trace_id,
+                payload=external_metadata(
+                    service_name=service_name,
+                    endpoint=endpoint,
+                    model=model,
+                    method=method,
+                    status="rejected",
+                    latency_ms=latency_ms,
+                    error=str(exc),
+                    extra=extra,
+                ),
+                required=True,
+            )
+            raise
         failed_payload = external_metadata(
             service_name=service_name,
             endpoint=endpoint,

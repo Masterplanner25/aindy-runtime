@@ -2691,3 +2691,18 @@ DEC-122 shipped the switch off in 2.33.0, the release that took pgvector 0.5.1, 
 
 **Related Docs**
 - `AINDY/db/dao/memory_node_dao.py` (`expand_similar_enabled`); `tests/unit/test_memory_expand_similar_default.py`; `docs/design/MEM_EXPAND_SEMANTIC_DESIGN.md` §7; `TECH_DEBT.md` `MEM-EXPAND-DEAD-1`; DEC-122
+
+### DEC-151
+**Status:** `accepted` (2026-12-25 — the owner: "log it and build 1 and 2 as a patch")
+
+**Decision — FR-72, asks 1 and 2. (1) The embedding sweep stops a run at the first call the provider's circuit breaker refuses; the next run's first call is the breaker's probe once its window has passed. A `429` whose code is `insufficient_quota` (no credits) is not retryable, in the OpenAI and DeepSeek clients and in the embedding service's own retry loop. (2) A call the breaker refuses is recorded as `external.call.rejected` (operational, under `external.call.*`), with no `error.external_call` event. A call that reached the provider and failed is still `external.call.failed` + `error.external_call`, audit class, as before. Ask 3 (an env switch to pause the sweep) is declined: with (1) an open circuit already costs one refused call a minute.**
+
+**Why**
+On the app's server (2.45.1) the OpenAI account ran out of credits on 2026-12-25 and the breaker opened. The sweep still tried 25 nodes a minute. Each refusal ran `perform_external_call`'s failure path, because the breaker sits inside its `operation`, and wrote two audit rows that retention never prunes: ~3,000 an hour, ~1M over the two-week outage. A refused call never left the process; recording it as a provider failure made an outage's length into permanent rows.
+
+The app saw every one of its 1,478 errors in an hour as "Circuit 'openai' is open", with no `429`, though the breaker lets one probe through each minute. The probe did reach OpenAI: tenacity retried its `RateLimitError`, the failed probe had already reopened the breaker, so the retry was refused and the refusal replaced the real error. With no-credits not retryable, the probe now records the `429` itself.
+
+**Remaining:** a probe that fails is a real failure and stays audit, about one pair every one to two minutes while the account is empty. Rows written before this release stay; retention never touches audit rows. Operational rows are pruned only when `AINDY_SYSEVENT_RETENTION` is `prune`.
+
+**Related Docs**
+- `AINDY/memory/embedding_jobs.py` (`process_pending_embeddings`); `AINDY/platform_layer/external_call_service.py` (`perform_external_call`); `AINDY/platform_layer/llm_client.py` (`is_circuit_refusal`, `is_quota_exhausted`); `tests/unit/test_fr72_circuit_open_sweep.py`; `TECH_DEBT.md` `FR-72`

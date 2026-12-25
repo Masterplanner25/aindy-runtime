@@ -217,7 +217,7 @@ the run date (`gh run list --workflow=… --branch …`) before citing it; it al
 
 ## Registry conventions (`TECH_DEBT.md`)
 
-Numbers are sequential per prefix and never reused (next: **FR-72**, **IDEM-16**). Closing an entry:
+Numbers are sequential per prefix and never reused (next: **FR-73**, **IDEM-16**). Closing an entry:
 `Status: CLOSED (YYYY-MM-DD)` + what shipped and what remains. **Write findings in `TECH_DEBT.md`,
 not here** — the registry below is one line per item, enforced by
 `tests/unit/test_debt_registry_accuracy.py` (UTF-8 byte cap per entry; a closed entry may not sit
@@ -265,7 +265,7 @@ A soak assertion must not be stricter than the contract.
 
 ### Open — programs and multi-item prefixes
 
-- **APP-FR-\*** — app-side feature requests. **Next: FR-72** (check the app's register AND its open PRs first). Open: none. Closed: FR-14, FR-43..71.
+- **APP-FR-\*** — app-side feature requests. **Next: FR-73** (check the app's register AND its open PRs first). Open: FR-72 (built, DEC-151; closes on the app's live report). Closed: FR-14, FR-43..71.
 - **ECOGAP-\*** — ECOGAP-1 ph1–3 and ECOGAP-4 G4b shipped opt-in; G4a built-but-INERT until a policy is registered. ECOGAP-2 is C2/C3, ECOGAP-3 is MEMORY-EMBEDDING-PROVIDER-1 — don't double-track.
 - **RTR-\*** — 1/5/6 closed; 2/3/4/7 harden-halves done. RTR-4 remaining: soak + flip `AINDY_DELEGATION_PRIVATE_MEMORY`; delegate writes take the deferred path, so `MemoryNodeDAO.save` is the chokepoint.
 - **DOCS-\*** — check `APP_ROUTERS` + `ROUTE_OWNERSHIP_INVENTORY.md`, never file presence, before calling a route runtime-owned.
@@ -306,6 +306,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - memory.similar; sandbox argv; Trace Graph page; initiator subject; passlib fork; bcrypt 72 bytes: DEC-142 DEC-143 DEC-144 DEC-145 DEC-146 DEC-147
 - A failed flow-graph step fails the run: DEC-149
 - Memory expansion's similar half on by default: DEC-150
+- A circuit refusal is not an audit event; the embedding sweep stops on one (FR-72): DEC-151
 
 ### Standing rule — not an item
 
