@@ -17812,7 +17812,7 @@ with zero errors. Add the check only after the count is zero, so it is not born 
 
 ## FR-72 — with the OpenAI circuit open, the embedding sweep kept calling every minute, and each refusal was two audit events 🟠 P2 (app-filed 2026-12-25, runtime 2.45.1)
 
-**Status: OPEN — built (DEC-151), unreleased.** Closes when the app reports it live on the server.
+**Status: OPEN — released in 2.46.0 (DEC-151); app and Claw on 2.46.0 since 2026-12-25.** Closes when the app reports its hour counts from the server.
 
 **What the app saw.** Its OpenAI account ran out of credits on 2026-12-25 10:38Z (credits expected about 2027-01-07)
 and the breaker opened. In one hour: 1,478 `external.call.started`, 1,478 `external.call.failed`, 1,475
@@ -17833,3 +17833,66 @@ mutation-checked, each of the five changed files fails it when reverted.
 
 **Remaining.** A failed probe is a real failure and stays audit: about one pair every one to two minutes while the
 account is empty. Rows already written stay; operational rows are pruned only under `AINDY_SYSEVENT_RETENTION=prune`.
+
+## AGENT-STATUS-CENSUS-1 — two hand-written agent status lists disagree with the kernel's vocabulary 🟡 P3 (found 2026-12-25, verifying `AGENT_RUNTIME.md`)
+
+**Status: OPEN.**
+
+**1. `rejected` is written but not named.** `approvals.py::reject_run` sets `run.status = "rejected"`.
+`AgentRunStatus` (`kernel/condition_codes.py`) has no such member, so `is_agent_terminal("rejected")` is
+False. `stuck_run_service.recover_stuck_agent_run` refuses only terminal runs, and a rejected run has no
+`started_at`, so the `too_recent` check is skipped too: `POST /apps/agent/runs/{id}/recover` rewrites a
+rejected run to `failed` with "Stuck run recovery: process terminated before completion" and emits
+`RECOVERED`. **Verified 2026-12-25** with a throwaway probe on the in-memory fixture of
+`test_run_status_canonicalization.py`: a `rejected` run ended `failed`; the `completed` control was refused
+`wrong_status` and left alone. Only the run's owner can reach it, and it rewrites only their own record.
+`sys.v1.agent.cancel` is safe (its own allowlist). `execution_score.py` and
+`execution_unit_service.py` already know `rejected`; the kernel does not.
+
+**2. "Active" omits `awaiting_delegation`.** `runtime_guardrails.ACTIVE_AGENT_RUN_STATUSES` is a literal
+tuple without it; the kernel's own `AGENT_ACTIVE_STATUSES` includes it. Under the RTR-4 handshake opt-in
+(`AINDY_DELEGATION_HANDSHAKE`), a child waiting for accept/reject is invisible to `duplicate_child_run`
+and to the per-trace run limit. Not reached by default.
+
+**Why no test caught either.** `test_agentrun_enum_covers_written_literals` checks a hand-written list of
+written literals (variant 12), which never included `rejected`. `recover_stuck_agent_run` and `reject_run`
+have no tests at all.
+
+**Fix shape.** Add `REJECTED` to `AgentRunStatus` and `AGENT_TERMINAL_STATUSES` (no DDL: the column is
+`String(32)`; `condition_codes.py` is outside `db/models/`, so no schema bump). Derive the literal census
+in the enum test from an AST walk of `status = "..."` writes. Replace the guardrail tuple with
+`AGENT_ACTIVE_STATUSES`. A route test for recover on a rejected run (expect 409).
+
+## RETRY-BACKOFF-1 — retry policies declare a backoff that no retry loop applies 🟡 P3 (filed 2026-12-25; found 2026-08-13 under DOCS-STALE-1)
+
+**Status: OPEN.** Recorded in `RETRY_POLICY.md` § Backoff since 2026-08-13 but never filed as an item,
+so it had no owner.
+
+Four of the six `RetryPolicy` constants carry `backoff_ms` 200–500 with `exponential_backoff=True`
+(`AGENT_LOW_MEDIUM`, `FLOW_NODE_DEFAULT`, `NODUS_SCHEDULED_DEFAULT`, `ASYNC_JOB_DEFAULT`).
+`_sleep_before_retry` / `_sleep_before_retry_async` have **zero callers**; the agent step loop
+(`nodus_adapter.py`), the flow-node loop and the compiled `nodus_vm` plan retry immediately. Only
+`async_job_service` waits, through its own `_compute_retry_delay`. The values still ride into
+`ExecutionUnit.extra` and are served by `GET /platform/flows`, so the runtime reports a backoff it never
+honours.
+
+**Why it matters.** A transient failure (a 5xx, a dropped connection) is retried within milliseconds,
+three times, which is the case backoff exists for. **Decide, not just fix:** either call the sleep from the
+loops that run outside a request (agent steps on a daemon thread, flow nodes), or set the declared
+values to 0 so the policy stops claiming it. Sleeping inside a request-bound flow node needs thought first.
+
+## AGENT-ROUTER-MIRROR-1 — two runtime tests drive a deprecated copy of the app's agent router 🟡 P3 (found 2026-12-25)
+
+**Status: OPEN.**
+
+`AINDY/routes/agent_router.py` is the pre-extraction agent router, kept "for reference only" since
+2026-06-06 and not mounted. `test_agent_approve_idempotency.py` and `test_agent_eval_contract.py` mount it
+under `/apps` to drive the runtime services through HTTP. It has drifted from the live router
+(`aindy-apps-monolith` `apps/agent/routes/agent_router.py`): the app validates `goal` inside the pipeline
+handler and strips it once, and has a route the mirror lacks (`GET /next-action/outcomes`), 15 routes to
+14. The services those tests exercise are real; the route layer they assert through is not the one
+deployed.
+
+**Fix shape.** Either move the two tests to `runtime_api` directly (the runtime's actual boundary) and
+delete the mirror, or keep a minimal test-only router under `tests/`. A runtime module nothing in
+production imports should not exist under `AINDY/routes/`.
