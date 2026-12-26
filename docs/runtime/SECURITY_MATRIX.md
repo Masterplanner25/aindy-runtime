@@ -1,6 +1,6 @@
 ---
 title: "Runtime Security Matrix"
-last_verified: "2026-07-05"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -9,6 +9,13 @@ owner: "platform-team"
 
 This document maps the five runtime security dimensions to their enforcement
 paths, verified test coverage, known limitations, and deployment dependencies.
+
+> **Verified against source 2026-12-25.** All 20 cited tests exist, and the enforcement code
+> matches: blocked root keys (11), payload redaction, the tenant metadata check, quota fail
+> rule, readiness gates, and the capability-token HMAC with a rotation grace window and 24h
+> TTL. Corrected: the deployment profile names; Tier 2 confinement covers first-party plugin
+> nodes too; the plugin host's guards are Python-level; and signing does exist (opt-in, not yet
+> usable).
 
 **Companion docs:**
 - `SECURITY_POSTURE.md` — canonical security statement and what the runtime can/cannot claim
@@ -81,7 +88,8 @@ rotation grace window, and uses a constant-time compare.
 
 ## Dimension 2: Extension Capability Boundaries
 
-**What it means:** Tier 2 (`external-third-party`) code is capability-confined.
+**What it means:** Tier 2 code (dynamic plugin nodes, `external-third-party` **and**
+`first-party-app`; see `EXTENSION_CAPABILITIES.md`) is capability-confined.
 It may only invoke syscalls covered by its granted capability set. Internal
 runtime objects and privileged context keys are stripped before Tier 2 code sees them.
 
@@ -156,20 +164,23 @@ cryptographic isolation boundary. A compromised Tier 1 module can construct any
 
 ## Dimension 4: Deployment Profile Security Differences
 
-**What it means:** Security guarantees differ by deployment profile. The runtime
-operates in three deployment profiles: `single-instance`, `distributed-api`, and
-`distributed-api-worker`. Some security-adjacent behaviors (quota enforcement,
+**What it means:** Security guarantees differ by deployment profile
+(`AINDY_DEPLOYMENT_PROFILE`): `single-instance`, `distributed-api`, `distributed-worker`, and
+`hostile-third-party`. The last cannot be reached today: it needs the strong sandbox runner,
+whose launcher does not exist (`SANDBOX-LAUNCHER-1`). *(Corrected 2026-12-25: the worker profile
+is `distributed-worker`, not `distributed-api-worker`.)* Some security-adjacent behaviors (quota enforcement,
 Redis-backed event isolation) depend on which profile is active.
 
 | Profile | Redis required | Cross-instance event isolation | Quota fail behavior |
 |---|---|---|---|
 | `single-instance` | No | Local only (in-process dict) | Fail open in dev/test |
 | `distributed-api` | Yes | Redis pub/sub | Fail closed in prod |
-| `distributed-api-worker` | Yes | Redis pub/sub | Fail closed in prod |
+| `distributed-worker` | Yes (its queue) | Redis pub/sub | Fail closed in prod |
 
 **Enforcement paths:**
 - `AINDY/platform_layer/deployment_contract.py::redis_required()` — returns True only
-  for `DEPLOYMENT_PROFILE_DISTRIBUTED_API`
+  for `DEPLOYMENT_PROFILE_DISTRIBUTED_API` (this is the API **readiness** gate; a
+  `distributed-worker` process needs Redis for its queue regardless)
 - `AINDY/kernel/syscall_dispatcher.py::_quota_backend_failure_may_fail_open()` —
   `settings.is_testing or settings.is_dev` → fail open; production → fail closed
 - `AINDY/platform_layer/health_service.py::get_readiness_report()` — redis
@@ -232,9 +243,11 @@ is preserved.
 - **Tier 1 (runtime-built-in / first-party-app):** Python modules deployed by the
   same operator as the runtime. These execute in-process with ambient authority.
   Registration gates apply; execution-time capability confinement does not.
-- **Tier 2 dynamic plugin nodes:** External code executed via the isolated
-  plugin-host subprocess boundary. Capability-confined, context-sanitized, no
-  access to `AINDY.*` internals, AINDY.* module imports blocked.
+- **Tier 2 dynamic plugin nodes:** Plugin code executed via the isolated plugin-host
+  subprocess. Capability-confined and context-sanitized; the worker refuses `AINDY.*`
+  imports, network and file access with **Python-level guards inside the worker process**.
+  These contain trusted or reviewed plugins; they are not a boundary against hostile code
+  (`EXTENSION_CAPABILITIES.md`, `SECURITY_POSTURE.md`).
 - **Webhook and contract-driven surfaces:** Data-only registrations. No Python
   execution boundary — intrinsic capability is `outbound.http`.
 
@@ -255,8 +268,12 @@ is preserved.
 - **Zero-trust plugin hosting:** Not claimed. Plugin trust is established at
   registration time by operator configuration, not cryptographic attestation.
 - **Strong cryptographic extension provenance verification:** The provenance model
-  (`EXTENSION_PROVENANCE.md`) records trust origins but does not enforce
-  cryptographic signatures in the current implementation.
+  (`EXTENSION_PROVENANCE.md`) verifies sha256 integrity on declared provenance. Ed25519
+  bundle signing exists (AGENT-HARDEN-10) with opt-in enforcement
+  (`AINDY_REQUIRE_SIGNED_PLUGINS`), but it **cannot be used yet**: nothing outside the tests can
+  add a trusted key, so enabling enforcement refuses every external artifact
+  (`SIGNING-TRUST-SOURCE-1`). *(Corrected 2026-12-25: this said signatures are not
+  implemented.)*
 
 ---
 
