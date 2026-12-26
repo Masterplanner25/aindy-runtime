@@ -1,11 +1,15 @@
 ---
 title: "Runtime Boundary"
-last_verified: "2026-06-04"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
-﻿# Runtime Boundary
+# Runtime Boundary
+
+> **Verified against source 2026-12-25.** The boundary policy holds. Three facts had drifted:
+> the runtime **does** own external AI provider clients now; three routes **have** been
+> extracted (2026-06-06); and the companion table's paths and dates were wrong. Corrected below.
 
 This document defines what `aindy-runtime` owns, what it does not own, and how responsibility should be split between:
 
@@ -21,7 +25,16 @@ This is a boundary document, not an implementation inventory.
 
 ## Canonical Definition
 
-`aindy-runtime` is the execution substrate of the AINDY platform: the layer that accepts execution requests, manages the startup lifecycle, runs and resumes orchestrated work through the syscall dispatcher and flow engine, enforces tenant/capability/readiness contracts, and exposes the stable health, version, and execution surfaces that SDK and UI depend on. It does not own app-domain logic, UI, or external AI provider clients.
+`aindy-runtime` is the execution substrate of the AINDY platform: the layer that accepts execution requests, manages the startup lifecycle, runs and resumes orchestrated work through the syscall dispatcher and flow engine, enforces tenant/capability/readiness contracts, and exposes the stable health, version, and execution surfaces that SDK and UI depend on. It does not own app-domain logic or UI.
+
+**AI provider clients are runtime-owned** (the old definition said the opposite). The runtime
+ships `openai_client`, `azure_openai_client`, `anthropic_client`, `deepseek_client`,
+`llm_client`, the embedding providers and per-user `provider_keys`
+(`AINDY/platform_layer/`, `AINDY/memory/embedding_*`), because LLM calls are metered, budgeted,
+circuit-broken and attributed as execution (ECOGAP-3 provider breadth; FR-35, DEC-040..045;
+FR-59, DEC-121; FR-72, DEC-151). `llm_client` and `provider_keys` are public import targets for
+apps (DEC-152). What stays out of the runtime is app-specific prompting and product use of
+those clients.
 
 Ownership detail:
 
@@ -140,9 +153,10 @@ The runtime should avoid owning:
 **Current state:** Some routes in the runtime today may qualify as convenience
 surfaces rather than execution contracts. These are under active boundary review
 and treated as extraction candidates. The "Extraction Candidates" section below
-provides the evaluation framework. No routes have been formally extracted yet —
-this section describes direction and the discipline to apply when reviewing new or
-existing route additions.
+provides the evaluation framework. **Three routers were extracted to the app on 2026-06-06**
+(`agent_router`, `memory_metrics_router`, `memory_trace_router`); their runtime files are
+deprecated reference copies (see `ROUTE_OWNERSHIP_INVENTORY.md`, and `AGENT-ROUTER-MIRROR-1` for
+the tests that still mount one).
 
 ### 5. General Platform Gravity
 The runtime should not become the default home for anything that is:
@@ -355,16 +369,17 @@ Use this when reviewing a new module, route, service, or refactor.
 
 ## Companion Documents
 
-These documents answer adjacent but distinct questions. All four exist under
-`docs/runtime/`.
+These documents answer adjacent but distinct questions.
 
 | Document | Answers | Status |
 |---|---|---|
 | `RUNTIME_BOUNDARY.md` (this document) | What the runtime owns and does not own | Reviewed |
-| `RUNTIME_MODULE_MAP.md` | Every directory/module tagged as core runtime / platform support / legacy spillover / extraction candidate | Reviewed 2026-06-03 |
-| `EXECUTION_INVARIANTS.md` | What runtime behavior must not drift across releases | Reviewed 2026-06-03 |
+| `RUNTIME_MODULE_MAP.md` | Every directory/module tagged as core runtime / platform support / legacy spillover / extraction candidate | last verified 2026-09-16 |
+| `EXECUTION_INVARIANTS.md` | What runtime behavior must not drift across releases | last verified 2026-09-16 |
 | `../archive/ARCHITECTURE_RISK.md` | Top modules by complexity/change risk and blast radius; coupling hotspots — **a 2026-06-03 snapshot, archived 2026-09-13**; its numbers had drifted 12–37% | Archived, was reviewed 2026-06-03 |
-| `SECURITY_POSTURE.md` | What trust and isolation claims are actually true today | Exists — review status unknown |
-| `CROSS_REPO_COMPATIBILITY.md` | What SDK/UI/runtime consumers may rely on across versions | Exists — review status unknown |
-| `DEGRADED_MODE_MATRIX.md` | What remains safe under partial infrastructure failure | Exists — review status unknown |
+| `SECURITY_POSTURE.md` | What trust and isolation claims are actually true today | last verified 2026-08-05 |
+| `../governance/CROSS_REPO_COMPATIBILITY.md` | What SDK/UI/runtime consumers may rely on across versions | last verified 2026-08-05 |
+| `../operations/DEGRADED_MODE_MATRIX.md` | What remains safe under partial infrastructure failure | last verified 2026-09-16 |
+| `ROUTE_OWNERSHIP_INVENTORY.md` | Which routers are runtime-owned, extracted, or candidates | last verified 2026-06-06 |
+| `PUBLIC_API_CONTRACT.md` | Which `AINDY.*` modules apps may import | last verified 2026-12-25 |
 
