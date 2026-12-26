@@ -1,7 +1,7 @@
 ---
 title: "Nodus Developer Guide"
 api_version: "1.0"
-last_verified: "2026-12-11"
+last_verified: "2026-12-26"
 status: current
 owner: "platform-team"
 ---
@@ -13,7 +13,19 @@ runtime-injected context, every available built-in function, WAIT/RESUME semanti
 handling, and practical examples.
 
 For the full Nodus language syntax, types, and stdlib reference see the `nodus-lang` package
-documentation. A.I.N.D.Y. pins **nodus-lang == 4.2.0** (see §8).
+documentation. A.I.N.D.Y. pins **nodus-lang == 6.7.0** (see §8; *corrected 2026-12-26: this
+line said 4.2.0*).
+
+> **Re-verified 2026-12-26** against `runtime/nodus_worker.py` and
+> `nodus/runtime/memory_bridge.py`.
+> - **Still true:** WAIT/RESUME (§4) and the injected globals (§2).
+> - **Wrong signatures (§3.2):** the memory host functions take a **fixed** number of
+>   arguments, and `remember`'s order is `(content, node_type, tags)`. As printed, the §7.1 and
+>   §7.2 examples would fail: one passes the wrong arity, and both use `node_type` `"execution"`,
+>   which the node-type check refuses.
+> - **Not deferred:** guest memory writes **commit immediately**, not after the script
+>   (NODUS-MEMORY-IMMEDIATE-1).
+> - **Also corrected:** the quota env var names; the guest filesystem bound; the version pins.
 
 ---
 
@@ -50,9 +62,11 @@ and `subprocess_spawn` starts a detached process. The earlier version of this ta
 **Checking whether a builtin is blocked?** Call it with its real arity. A bare `http_get()` returns
 an *arity* error, not a `SandboxError` — which looks like the guard is absent when it is not.
 
-Filesystem access is confined separately and was already: `allowed_paths` defaults to the working
-directory. Note the demonstrated escape that prompted this went *through subprocess*, which is not
-subject to the path check at all.
+Filesystem access is confined separately. *Corrected 2026-12-26:* `allowed_paths` is **not** the
+working directory. The worker passes a **per-execution scratch root** explicitly (never
+`os.getcwd()`, which in Docker is `/home/aindy` and holds `alembic/`). That also makes
+`NODUS_ALLOWED_PATHS` inert (`SANDBOX_CONTRACT.md` invariant 4). Note the demonstrated escape that
+prompted this went *through subprocess*, which is not subject to the path check at all.
 
 **Code a script hands to nodus's own tools runs under the same denials** (`GUEST-CONFINE-2`).
 `tool_call("nodus_execute", {"code": ...})` reaches nodus's built-in evaluator, not the runtime's
@@ -62,8 +76,9 @@ the inner program inherits the caller's VM authority and is refused exactly as t
 would be.
 
 **This is not a restriction you can lift from a script, and there is no env var for it.** A global
-switch would re-open the boundary for every run at once; per-execution environment declaration is
-tracked as `EXEC-ENV-BIND-1`.
+switch would re-open the boundary for every run at once. Per-execution environment declaration
+shipped under `EXEC-ENV-BIND-1` (closed 2026-09-13): an `ExecutionEnvironmentSpec` may only
+**narrow** the guest floor, never widen it.
 
 **Do this instead.** The denial is on the *raw ambient* capability, not on the capability itself —
 what a script loses is the unmediated path. Reach the same effects through the gated seams, which
@@ -120,29 +135,43 @@ let prev = get_state("prior_step_output")
 
 ### 3.2 Memory
 
-| Function | Signature | Description |
+*Corrected 2026-12-26.* Each function is registered with a **fixed arity** (`register_function(…,
+arity=N)`). Pass every argument, using `nil` for one you don't want; there are no optional
+trailing arguments. The table used to show optional arguments, a `significance` parameter, and a
+`"execution"` default, which `VALID_NODE_TYPES` refuses.
+
+| Function | Signature (arity) | Description |
 |----------|-----------|-------------|
-| `remember` | `remember(content, tags?, node_type?, significance?)` | Write a memory node for the current user. `tags` is a list of strings; `node_type` defaults to `"execution"`; `significance` is 0.0–1.0 (default 0.5). Returns a node dict. |
-| `recall` | `recall(query, tags?, limit?)` | Retrieve memory nodes via semantic search. `limit` defaults to 5. Returns a list of node dicts. |
-| `recall_from` | `recall_from(agent_id, query, tags, limit)` | Recall nodes associated with a specific agent. |
-| `recall_all` | `recall_all(query, tags, limit)` | Recall across all agents for this user. |
-| `share` | `share(node_id)` | Mark a memory node as shared. Returns a result dict. |
-| `suggest` | `suggest(query, limit?, filter?)` | Get suggested content from memory. |
-| `record_outcome` | `record_outcome(outcome_id, success)` | Record an execution outcome signal. |
+| `remember` | `remember(content, node_type, tags)` (3) | Write a memory node for the current user. **Note the order: `node_type` before `tags`.** `node_type` `nil` → `"insight"` (valid: `decision`, `outcome`, `insight`, `relationship`). No `significance`. Returns the new node's **id** (string), or `nil` if the write failed. |
+| `recall` | `recall(query, tags, limit)` (3) | Retrieve memory nodes by tag match and/or semantic query. `limit` `nil` → 3, capped at 50. Returns a list of node dicts. |
+| `recall_from` | `recall_from(agent_namespace, query, tags, limit)` (4) | Recall nodes associated with a specific agent. |
+| `recall_all` | `recall_all(query, tags, limit)` (3) | Recall across all agents for this user (`limit` `nil` → 5). |
+| `share` | `share(node_id)` (1) | Mark a memory node as shared. Returns a bool. |
+| `suggest` | `suggest(query, tags, limit)` (3) | Suggestions from past successful outcomes. |
+| `record_outcome` | `record_outcome(node_id, outcome)` (2) | Record whether a recalled node helped: `outcome` `"success"` scores 1.0, anything else 0.0. |
 
 ```nd
-// Write a memory node
-let node = remember("User prefers concise summaries", ["preference", "ux"])
+// Write a memory node — (content, node_type, tags)
+let node_id = remember("User prefers concise summaries", "insight", ["preference", "ux"])
 
 // Read back related memories
-let nodes = recall("user preferences", ["preference"], 3)
+let nodes = recall("user preferences", ["preference"], 3i)
 let first = nodes[0]
 print(first["content"])
 ```
 
-Memory writes are **deferred** — they are collected during script execution and committed to
-the database after the script finishes successfully. A script that fails mid-execution will
-not persist partial writes.
+*Corrected 2026-12-26 — memory writes are **not** deferred.* This said writes are collected and
+committed after the script succeeds, so a failing script persists nothing. In fact `remember`
+(and `record_outcome`) **commit immediately**, each on its own short-lived session
+(`AINDYMemoryBridge`, `dao.save(commit=True)`). **A script that fails after a `remember` keeps
+that node.**
+
+Under a crash continuation (DUR-2c) or `AINDY_MEMORY_IDEMPOTENCY`, a re-run *replays* the
+original node instead of writing a duplicate. That is dedup, not atomicity. The worker's
+deferred-write machinery (`DeferredMemoryBuiltins`, `_remember_factory`) exists, but it has never
+been registered, so the `memory_writes` the worker reports is always empty.
+NODUS-MEMORY-IMMEDIATE-1 tracks that. Until it is resolved, treat each `remember` as a committed
+effect, and put it after the point where the script can fail.
 
 ### Agent tools — `call_tool` (RTR-1 Phase 2a)
 
@@ -424,26 +453,25 @@ they appear in the execution log.
 
 ### Per-node execution limits
 
-Each flow node runs as a single execution unit (EU) with hard caps:
+*Corrected 2026-12-26.* The env var names in this table were wrong, and so was the per-node
+framing. The caps are `ResourceManager`'s (`OS_ISOLATION_LAYER.md` §3):
 
 | Limit | Default | Env var override |
 |-------|---------|-----------------|
-| Syscalls per node | 100 | `AINDY_MAX_SYSCALLS_PER_EXECUTION` |
-| Wall-clock time | 5 minutes | `AINDY_MAX_WALL_TIME_MS` |
+| Syscalls per execution unit | 100 | `AINDY_QUOTA_MAX_SYSCALLS` |
+| Wall-clock time per execution unit | 5 minutes | `AINDY_QUOTA_CPU_MS` (the name is kept for compatibility; it measures wall time) |
+| Guest script run time | 30 s | `AINDY_NODUS_MAX_EXECUTION_MS` (or the payload's `max_execution_ms`) |
+| Guest memory | — | `AINDY_NODUS_MAX_MEMORY_MB` (SYSMAX-3 guest half) |
 
-A node that exceeds either limit is terminated mid-execution with
-`RESOURCE_LIMIT_EXCEEDED` and no retry. The limits apply per node, not per flow —
-a 10-node flow with 50 syscalls per node works fine.
-
-**Design guideline:** If your logic requires more than ~60 syscalls or multiple
-LLM round trips, split it across multiple nodes connected by a WAIT/RESUME
-checkpoint. Each WAIT creates a new EU with a fresh quota. A single monolithic
-node doing 101 syscalls fails at syscall 101; two nodes doing 50 each complete
-normally.
+**Whose budget a guest `sys()` call charges:** with run-scoped quota (`AINDY_RUN_SCOPED_QUOTA`,
+default on since 2026-10-04, DEC-095), a guest's `sys()` calls and every dispatch under an
+agent run accrue on the **run's** execution unit. So the 100-syscall cap applies to the run,
+and splitting the work across nodes or across a WAIT does not start a fresh budget. A unit over
+its cap is refused with `RESOURCE_LIMIT_EXCEEDED`.
 
 ---
 
-## 6. Type quick-reference (nodus-lang 5.13.0)
+## 6. Type quick-reference (nodus-lang 5.13.0; spot-checked on 6.6.1)
 
 | Value | `type()` result |
 |-------|----------------|
@@ -473,14 +501,14 @@ parses (checked on nodus-lang 6.6.1). Assign inside an `if` statement instead.
 let nodes = recall("project status", ["project"], 5)
 
 let summary = ""
-let i = 0
+let i = 0i
 while (i < len(nodes)) {
     summary = summary + nodes[i]["content"] + "\n"
     i = i + 1i
 }
 
-// Store the aggregated summary
-remember(summary, ["project", "summary"], "execution", 0.8)
+// Store the aggregated summary — (content, node_type, tags)
+remember(summary, "insight", ["project", "summary"])
 set_state("summary", summary)
 ```
 
@@ -491,9 +519,10 @@ set_state("summary", summary)
 let write_result = sys("sys.v1.memory.write", {
     "content":   "Agent completed onboarding step 3",
     "tags":      ["onboarding", "agent"],
-    "node_type": "execution",
-    "significance": 0.7
+    "node_type": "outcome"
 })
+// Corrected 2026-12-26: this passed node_type "execution" (refused) and "significance"
+// (ignored by the handler). See SYSCALL_REFERENCE.md.
 
 if (write_result["status"] == "success") {
     let path = write_result["data"]["path"]
@@ -540,8 +569,10 @@ set_state("approved_by", approval["approver_id"])
 
 ## 8. Nodus version and upgrade notes
 
-A.I.N.D.Y. pins **nodus-lang == 5.14.0** (`pyproject.toml`; `NODUS-UPGRADE-1` records the three
-sites a bump must touch). History: 4.0.3 (2026-06-11) → 4.0.5 (2026-06-19) → 4.1.0 (2026-07-17)
+A.I.N.D.Y. pins **nodus-lang == 6.7.0** (`pyproject.toml`; `NODUS-UPGRADE-1` records the four
+sites a bump must touch). *Corrected 2026-12-26:* this said 5.14.0. The 6.x line came later:
+6.1.0 (security), 6.4.0 (GUEST-CONFINE-2's fix, runtime 2.44.0), 6.7.0 (runtime 2.45.0). Read
+the runtime CHANGELOG for each. Earlier history: 4.0.3 (2026-06-11) → 4.0.5 (2026-06-19) → 4.1.0 (2026-07-17)
 → 4.2.0 (2026-08-16) → 5.0.4 (2026-08-19, a security fix — `NODUS-UPGRADE-2`) → 5.13.0
 (2026-09-09) → 5.14.0 (2026-09-20; `NodusRuntime`'s public surface is identical to 5.13.0's —
 the release fixes `nodus serve` / CLI paths this runtime does not use, plus a per-process TLS

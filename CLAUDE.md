@@ -55,8 +55,8 @@ Orientation only — the tagged per-file inventory is `docs/runtime/RUNTIME_MODU
   `nodus_wait_requested` state flag — **there is no `sys.v1.event.wait` syscall** (24 in the
   registry; `event.emit` is the only `event.*`). The bus broadcasts by `run_id`, never a payload
   (DEC-013); `flow_run_rehydration.py` re-registers `waiting` rows on restart.
-- **Nodus:** `runtime/nodus_worker.py` runs `.nd` scripts via `nodus-lang`; memory writes are
-  deferred and committed after the script. The guest wait is `await_event(event, schema)` (DEC-017).
+- **Nodus:** `runtime/nodus_worker.py` runs `.nd` scripts via `nodus-lang`. Guest `remember()` writes
+  commit IMMEDIATELY (not deferred — NODUS-MEMORY-IMMEDIATE-1). The guest wait is `await_event(event, schema)` (DEC-017).
 - **Agents:** `agents/agent_runtime/execution.py::execute_run` — requires `status == "approved"`,
   validates the scoped capability token, resolves tools, then `execute_agent_run_via_nodus()`.
 - **Memory:** `memory_nodes` (pgvector `Vector(1536)`); writes via `memory_ingest_service.py` →
@@ -264,6 +264,7 @@ A soak assertion must not be stricter than the contract.
 - **REHYDRATION-GUARD-TESTS-1** — P3: #685 deleted `test_rehydration_paths.py`; flow rehydration's already-registered and no-wait-condition skips are untested.
 - **SYSCALL-REF-SYNC-1** — P3: `SYSCALL_REFERENCE.md` claims registry-generated values; nothing checks it, and its payload tables drifted (`memory.write` `significance` is ignored).
 - **UI-BOOT-MODE-UNWIRED-1** — P3: the platform SPA mounts `SystemProvider skipBoot`, so `boot_mode` is always `"unknown"` and its runtime-only branches never run; the CI pin guards an unread field.
+- **NODUS-MEMORY-IMMEDIATE-1** — P3: guest `remember()` commits per call (a failed script keeps its nodes); the deferred-write path was never registered. Docs said deferred.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
