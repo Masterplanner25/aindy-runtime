@@ -18096,3 +18096,18 @@ object listing only the five weights (0.40 / 0.15 / 0.15 / 0.20 / 0.10). A consu
 
 **Fix shape.** Add `impact_bonus` (and its cap) to the returned `formula` and the docstring. One
 `formula` dict shared by the route and the flow node, so they cannot differ.
+
+## NODUS-SCRIPT-STORE-1 — two stores for Nodus source; the unversioned one was meant to be folded in 🟡 P3 (found 2026-12-25, verifying `NODUS_WORKFLOW_CONTRACT.md`)
+
+**Status: OPEN.**
+
+`NODUS_WORKFLOW_CONTRACT.md` §9 ("Consolidation — no fourth mechanism") planned to fold
+`platform_layer/nodus_script_store.py` (name-keyed source files, no versioning) into the
+versioned `nodus_workflows` table, with `POST /platform/nodus` a thin wrapper or deprecated
+alias. RTR-1 closed (2026-07-07) without it, and nothing tracked it. `/platform/nodus` upload / list
+/ run still use the script store (`routes/platform/nodus_shared.py`, `schemas.py`), so a Nodus
+program can live in either store, with different versioning, ownership (`enforce_owner` exists only
+on workflows) and provenance.
+
+**Fix shape.** Either wrap `/platform/nodus` onto `register_nodus_workflow(kind="script")` and
+deprecate the store, as §9 planned, or record a decision that the two stay separate and why.

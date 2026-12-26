@@ -1,7 +1,7 @@
 ---
 title: "Nodus Workflow Registration Contract (RTR-1)"
 api_version: "1.0"
-last_verified: "2026-06-29"
+last_verified: "2026-12-25"
 status: current
 owner: "platform-team"
 ---
@@ -14,6 +14,26 @@ owner: "platform-team"
 > dead `flow.step()` DSL with nodus-lang's native `workflow {}` construct (see §5).
 > §§4–9 below carry the original design plus **as-built deltas** noted inline
 > where implementation refined the design.
+
+> **As built, verified against source 2026-12-25** (nodus-lang 6.7.0):
+> - **Where it lives:** `AINDY/runtime/nodus_workflow_registry.py`, not `registry.py`:
+>   `register_nodus_workflow`, `run_nodus_workflow`, `rehydrate_nodus_workflows`,
+>   `list_` / `get_` / `delete_nodus_workflow`. Apps import it (a transitional entry in
+>   `PUBLIC_API_CONTRACT.md`). The manifest `nodus-workflow` kind is dispatched in
+>   `registry._load_manifest_declarative_extensions`; `validate_nodus_workflow` is in
+>   `registry_contracts.py`.
+> - **Signature additions** beyond §4.1: `allow_legacy_missing_provenance`, `created_by`,
+>   `enforce_owner` (refuses overwriting another owner's workflow).
+> - **No `INPROC_CAP_REGISTER_NODUS_WORKFLOW` exists.** Gating is owner-class + provenance, as
+>   the "as-built deltas" in §5 say; §10 and §13 still describe the original design.
+> - **Not done from §9:** `nodus_script_store` was **not** folded in. `/platform/nodus` script
+>   upload still uses it, unversioned (`NODUS-SCRIPT-STORE-1`). Phase 3's bytecode cache and
+>   rollback API are roadmap (RTR-1).
+> - **Phase 2** built the `nodus_vm` agent backend, but it is opt-in
+>   (`AINDY_AGENT_EXECUTION_BACKEND=nodus_vm`); `AGENT_FLOW` is still the default and not
+>   retired (`AGENT_RUNTIME.md`).
+> - Line-number citations below were from 2026-06; functions are named instead where they had
+>   moved.
 
 ---
 
@@ -43,20 +63,20 @@ than introduce a fourth parallel mechanism (§8).
 
 **Canonical pattern it mirrors** (verified): a plugin manifest
 (`aindy_plugins.json`) lists modules; `load_plugins()`
-(`AINDY/platform_layer/registry.py:1717`) imports each and calls its top-level
+(`AINDY/platform_layer/registry.py`) imports each and calls its top-level
 `bootstrap()`, which calls `registry.register_*(...)` gated by an in-process
 capability keyed on the module's `owner_class`. Reference implementation:
 `AINDY/platform_layer/runtime_agent_defaults.py:register()`.
 
 ## 3. The central constraint and the design pivot
 
-`compile_nodus_flow(script, flow_name)`
-(`AINDY/runtime/nodus_flow_compiler.py:207`) turns a Nodus `flow.step()` routing
+`compile_nodus_flow(source, flow_name)`
+(`AINDY/runtime/nodus_flow_compiler.py`) turns a Nodus `flow.step()` routing
 script into a `PersistentFlowRunner` flow dict, but its conditional edges are
 **in-memory Python closures** (`_condition_truthy` / `_condition_falsy`) that the
 module docstring explicitly states "are **not** serialised to the database." This
 is the exact wall that limits `register_dynamic_flow`
-(`AINDY/runtime/flow_registry.py:133`) to data-only string edges.
+(`AINDY/runtime/flow_registry.py`) to data-only string edges.
 
 **Pivot — persist source, recompile on load.** The durable, versioned artifact is
 the **`.nd` source**, never the compiled flow dict. On registration and on every
@@ -73,7 +93,7 @@ imperative+declarative dual precedent `register_dynamic_flow` already has.
 
 ### 4.1 Imperative (from an app `bootstrap()`)
 
-New function in `AINDY/platform_layer/registry.py`, mirroring
+*(As built: in `AINDY/runtime/nodus_workflow_registry.py`; see the banner.)* Mirroring
 `register_run_tool_provider` / `register_flow`:
 
 ```python
@@ -114,7 +134,7 @@ Behavior:
 
 A new `nodus-workflow` kind alongside the existing `dynamic-node` /
 `webhook-subscription` / `dynamic-flow` kinds that `load_plugins` already
-dispatches (`registry.py:1654-1688`):
+dispatches (`registry._load_manifest_declarative_extensions`):
 
 ```json
 { "kind": "nodus-workflow",
@@ -133,7 +153,7 @@ entries is the manifest itself — they re-register every boot from the `.nd` fi
 
 | `kind` | Source shape | Compilation | Use |
 |---|---|---|---|
-| `flow-graph` | A native Nodus `workflow { step X after Y {…} }` / `goal {}` block | `compile_nodus_flow()` parses the workflow AST (no execution) and extracts its step dependency DAG `{workflow_name, execution_kind, steps, start, edges, end}` for validation + observability | Multi-step orchestration with logic, deps, parallelism, shared state, retries, checkpoints — all native to nodus-lang 4.x |
+| `flow-graph` | A native Nodus `workflow { step X after Y {…} }` / `goal {}` block | `compile_nodus_flow()` parses the workflow AST (no execution) and extracts its step dependency DAG `{workflow_name, execution_kind, steps, start, edges, end}` for validation + observability | Multi-step orchestration with logic, deps, parallelism, shared state, retries, checkpoints — all native to nodus-lang (4.x then; 6.7.0 today) |
 | `script` | One arbitrary `.nodus` program | None — run as-is | Self-contained Nodus logic; on-ramp for arbitrary app workflows |
 
 Both register identically through one surface and run via the canonical
@@ -187,9 +207,9 @@ A new runtime ORM model under `AINDY/db/models/nodus_workflow.py`, mirroring
 | `kind` | String(16) | `flow-graph` \| `script` |
 | `version` | String | app label or short content hash |
 | `content_hash` | String(64), indexed | SHA-256 of source; cache + version key |
-| `capabilities` | JSONB | declared capability scope |
+| `capabilities` | JSON | declared capability scope |
 | `owner_class` | String | extension owner class |
-| `provenance` | JSONB | `derive_structured_extension_provenance` output |
+| `provenance` | JSON | `derive_structured_extension_provenance` output |
 | `created_by` | String, nullable | audit |
 | `created_at` / `updated_at` | DateTime(tz) | audit |
 
@@ -289,26 +309,26 @@ records, so no row was ever written. Phase 3's "wire-or-drop" decision resolved 
 **drop**: workflow runs already emit canonical `SystemEvent`s (`source="nodus"`)
 linked into the `EventEdge` causal graph (RTR-7), which the per-function table
 only duplicated at finer grain. Observability surface:
-`GET /observability/execution_graph/{trace_id}`.
+`GET /platform/observability/execution_graph/{trace_id}`.
 
 ## 10. Capability, ownership, provenance
 
 Identical to `register_dynamic_flow`: `owner_class` validated via
 `validate_extension_owner_class`; provenance via
-`derive_structured_extension_provenance`; in-process capability via the new
-`INPROC_CAP_REGISTER_NODUS_WORKFLOW`. The workflow's own `capabilities` list is
+`derive_structured_extension_provenance`. *(The design's in-process capability
+`INPROC_CAP_REGISTER_NODUS_WORKFLOW` was not built; see the banner.)* The workflow's own `capabilities` list is
 recorded for downstream enforcement when nodes dispatch syscalls (the dispatcher
 already enforces `SyscallContext.capabilities`).
 
 ## 11. Phasing
 
-- **Phase 1 (next PR, against this contract):** `register_nodus_workflow`
+- **Phase 1 — DONE (RTR-1 closed 2026-07-07):** `register_nodus_workflow`
   (imperative + declarative), `nodus_workflows` table + schema-contract bump +
   Alembic `0006`, boot rehydration, run-by-name, both kinds, capability/provenance
   gating, tests, this contract finalized. **No agent changes.**
-- **Phase 2:** agent-plan → `.nd` mapping + VM-backed agent adapter; retire the
-  `AGENT_FLOW` shim.
-- **Phase 3:** managed bytecode cache keyed on `content_hash` (replaces the stale
+- **Phase 2 — built, opt-in:** agent-plan → `.nd` mapping + VM-backed agent adapter
+  (`AINDY_AGENT_EXECUTION_BACKEND=nodus_vm`). `AGENT_FLOW` is still the default; not retired.
+- **Phase 3 — roadmap:** managed bytecode cache keyed on `content_hash` (replaces the stale
   path+mtime `.nbc`); ~~wire-or-drop `NodusTraceEvent`~~ **resolved to drop
   (2026-07-07, RTR-1 close)**; version rollback API.
 
@@ -329,13 +349,14 @@ already enforces `SyscallContext.capabilities`).
 
 | File | Change |
 |---|---|
-| `AINDY/platform_layer/registry.py` | `register_nodus_workflow`, `INPROC_CAP_REGISTER_NODUS_WORKFLOW`, manifest `nodus-workflow` dispatch in `_load_manifest_declarative_extensions` |
+| `AINDY/runtime/nodus_workflow_registry.py` *(as built)* | `register_nodus_workflow` and the run / list / delete / rehydrate functions |
+| `AINDY/platform_layer/registry.py` | manifest `nodus-workflow` dispatch in `_load_manifest_declarative_extensions` (the planned `INPROC_CAP_*` was not built) |
 | `AINDY/platform_layer/registry_contracts.py` | `validate_nodus_workflow` |
 | `AINDY/db/models/nodus_workflow.py` | new `NodusWorkflow` ORM model |
 | `AINDY/db/schema_contract.py` + baseline + `test_runtime_schema_contract.py` | schema-contract bump |
 | `alembic/versions/0006_nodus_workflows.py` | additive table migration (idempotent, table-existence-guarded) |
 | `AINDY/startup.py` | boot rehydration step |
-| `AINDY/platform_layer/nodus_script_store.py` + `POST /platform/nodus` | deprecate/wrap onto the new surface |
+| `AINDY/platform_layer/nodus_script_store.py` + `POST /platform/nodus` | deprecate/wrap onto the new surface — **not done** (`NODUS-SCRIPT-STORE-1`) |
 | `tests/unit/`, `tests/integration/` | per §12 |
 
 ---
