@@ -1,11 +1,21 @@
 ---
 title: "Runtime Release Gates"
-last_verified: "2026-05-31"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
-﻿# Runtime Release Gates
+# Runtime Release Gates
+
+> **Re-verified 2026-12-26.** The gate levels, blockers and checklists still describe what a
+> release must satisfy. They are policy, and every doc they name exists. What this doc lacked
+> was **which mechanism enforces each gate today**. That is added below, under "How the gates
+> are enforced today", along with two places where enforcement does not match the policy:
+> - **The escape suite** runs beside publishing, not before it (SANDBOX-GATE-ORDER-1).
+> - **The published-wheel boot smoke** runs after PyPI upload; by design it verifies the
+>   artifact as published.
+>
+> The operational steps live in `RELEASE_CHECKLIST.md`. Also removed a stray byte-order mark.
 
 This document defines the minimum release gates that `aindy-runtime` should satisfy before a release is considered safe to ship.
 
@@ -204,6 +214,40 @@ A release should be blocked when any of these are true:
 
 ---
 
+## How The Gates Are Enforced Today (added 2026-12-26)
+
+A release is a `v*.*.*` tag. `.github/workflows/publish.yml` runs, in order:
+
+| Job | What it enforces | Gate |
+|---|---|---|
+| `validate-version` | tag == `AINDY/_version.py` | 1 (version metadata consistent) |
+| `lint`, `platform-ui-build` | ruff; the SPA builds (`vite build` — the type-check runs in the PR-time Platform UI Build check, not here) | 1 |
+| `build` | wheel + sdist build | 1 (artifact builds) |
+| `install-smoke-test` | install the built wheel in a clean venv outside the tree; entry points, packaging assertions, `aindy-runtime sandbox` | 1 (installed artifact, entrypoint) |
+| `publish-testpypi` → `publish-pypi` | TestPyPI, then PyPI behind the **`production` environment approval** — the human release sign-off | High-risk "explicit signoff" |
+| `verify-published-wheel` | `smoke-postgres.yml` (Boot Smoke): installs the **published** wheel from PyPI, boots against real PostgreSQL, asserts `/health`, `/health/deep` (incl. a populated syscall registry) and `/api/version` | 1, 2 (startup, required syscalls, version surface) |
+| `github-release` | created only after the published wheel verifies | — |
+
+Every PR to `main` must also pass the **12 required checks** (`CLAUDE.md` §Branch protection),
+which is where Gate 2's "critical-path regression tests" actually run. These include Runtime
+Contracts, Integration Tests on PG+Redis with the soak harness, Upgrade Path Guard and its
+negative control, `pip-audit`, and Boot Smoke.
+
+**Where enforcement and this policy differ:**
+- **The sandbox escape suite** (`sandbox-escape-linux.yml`) triggers on the same tag, but
+  `publish.yml` does not wait for it. Its `all_pass` "gate" is therefore checked after the wheel
+  ships (SANDBOX-GATE-ORDER-1). `SANDBOX_ESCAPE_AUDIT.md` records each run.
+- **Boot Smoke verifies the published artifact,** so it runs after the PyPI upload. A failure
+  there blocks the GitHub release, not the PyPI publish.
+- **`/ready`** is not asserted by any release job. It is covered by unit tests
+  (`test_startup_readiness.py`, `test_operability_contracts.py`) and by
+  `RELEASE_CHECKLIST.md` §9 after deploy.
+- **"Explicit reviewer signoff"** means the owner's `production` approval and merge. `main` has
+  no required reviewers (`CHANGE_IMPACT_MATRIX.md` §How Review Depth Maps).
+
+The pre- and post-publish operator steps (schema check, health/version/readiness probes, the
+escape-audit entry, the Dockerfile pin, the APP_HANDOFF) are in `RELEASE_CHECKLIST.md`.
+
 ## Relationship To Other Docs
 
 This document should align with:
@@ -214,3 +258,5 @@ This document should align with:
 - `DEGRADED_MODE_MATRIX.md`
 - `RUNTIME_STABILITY_INDEX.md`
 - `REPO_COMPATIBILITY_POLICY.md`
+- `RELEASE_CHECKLIST.md` — the operational protocol (*added 2026-12-26*)
+- `CHANGE_IMPACT_MATRIX.md` — classifying a change before it reaches a release (*added 2026-12-26*)
