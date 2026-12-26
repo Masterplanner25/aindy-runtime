@@ -18015,3 +18015,19 @@ unverified classes separately in the summary.
 and split the capability list into "extension-requestable" and "known". This changes a published
 contract, so it needs a changelog fragment, which is why it was filed rather than edited in the
 docs pass.
+
+## SYSCALL-STABILITY-2 — a new syscall is advertised `stable` unless its author opts out 🟡 P3 (found 2026-12-25, verifying `RUNTIME_STABILITY_INDEX.md`)
+
+**Status: OPEN.**
+
+`SyscallEntry.stable` (and `register_syscall(stable=...)`) defaults to `True`, and it flows to
+`GET /platform/syscalls` and the app's published API reference. As of 2026-12-25, 15 of 24
+syscalls are `stable`, the 9 experimental ones each say `stable=False` explicitly, and nothing
+records which of the 16 were *chosen* as stable rather than defaulted. `RUNTIME_STABILITY_INDEX.md`'s
+canonical rule is the opposite: "A runtime surface is not stable just because it exists". So a
+syscall added in a hurry is promised to every consumer, and the index called the stable set
+"narrow".
+
+**Fix shape.** Make `stable` a required keyword with no default (each existing registration
+states its value, which is the audit), or default it to `False` with a test that pins the
+current stable set, so a promotion shows up in review.

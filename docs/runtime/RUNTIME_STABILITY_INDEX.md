@@ -1,6 +1,6 @@
 ---
 title: "Runtime Stability Index"
-last_verified: "2026-06-03"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -17,6 +17,12 @@ This document classifies the major surfaces of `aindy-runtime` into one of four 
 Its purpose is to reduce ambiguity about what downstream repos, operators, and maintainers may rely on.
 
 This is not a full API reference. It is a stability map.
+
+> **Verified against source 2026-12-25.** The policy holds; the syscall rows needed facts. There
+> are two different syscall stability signals, 15 of 24 syscalls are advertised `stable`, and
+> `stable` is the default, so a new syscall is stable unless its author says otherwise
+> (`SYSCALL-STABILITY-2`). The Python import surface now has its own row, pointing at
+> `PUBLIC_API_CONTRACT.md` (DEC-152).
 
 ---
 
@@ -110,7 +116,8 @@ These are intended for real use, but the contract is narrower than the total imp
 | Surface | Stability | Why |
 |---|---|---|
 | `sys.v1.*` version prefix | `stable` | The `v1` family will not be removed. Per-entry stability is distinct — see `GET /platform/syscalls` `stable` field. |
-| `sys.v1.*` per-entry stability | `conditionally stable` | Individual syscall entries vary; some are stable, others experimental. The per-entry `stable` field in `/platform/syscalls` is authoritative. |
+| `sys.v1.*` per-entry stability | `conditionally stable` | Individual syscall entries vary. The per-entry `stable` field in `/platform/syscalls` (`SyscallEntry.stable`) is authoritative for **advertised maturity**. As of 2026-12-25, 15 of 24 are `stable`; the 9 experimental are `memory.link`, `memory.similar`, `memory.list`, `memory.tree`, `memory.trace`, `sys.v2.memory.read`, `agent.count_runs`, `agent.list_recent_runs`, `agent.ensure_initial_run`. |
+| syscall **names** the SDK calls | `stable` | A separate guarantee: `_STABLE_SYSCALLS` in `test_cross_repo_compatibility.py` fails CI if one is renamed or removed. It can include experimental-shape syscalls ("experimental shape, but we will not rename it"; SYSCALL-STABILITY-1). |
 | required runtime syscalls | `conditionally stable` | Operationally important, but exact required sets may evolve with runtime profile and platform changes. |
 | syscall capability enforcement model | `conditionally stable` | A real runtime contract, but not every implementation detail is public or frozen. |
 
@@ -168,7 +175,8 @@ These should not be treated as supported external contracts.
 ### Internal Python Modules Not Declared Public
 | Surface | Stability | Why |
 |---|---|---|
-| internal module paths under `AINDY/` not listed as public runtime surfaces | `internal only` | Other repos should not rely on import-time coincidence. |
+| `AINDY.*` modules listed public in `PUBLIC_API_CONTRACT.md` | `conditionally stable` | Apps may import them (DEC-152 promoted five); a change to one is an API change. Transitional entries are current exceptions, not contract. |
+| internal module paths under `AINDY/` not listed in `PUBLIC_API_CONTRACT.md` | `internal only` | Other repos should not rely on import-time coincidence. Nothing yet enforces this for the app (`API-CONTRACT-UNENFORCED-1`). |
 | implementation-specific route payload fields not documented as stable | `internal only` | May change during refactor or cleanup. |
 | internal config/bootstrap helpers | `internal only` | Operationally important, but not downstream contract. |
 
@@ -262,7 +270,7 @@ If the runtime cannot freeze everything, it should protect these first:
 3. `/ready`
 4. health vs readiness semantics
 5. documented deployment profile meanings
-6. the narrow syscall surfaces already declared stable
+6. the syscalls declared stable (15 of 24; not narrow, because `stable` is the default)
 7. the explicit trusted-internal security posture wording
 
 That is enough to make cross-repo and operational behavior meaningfully safer.
@@ -290,10 +298,12 @@ This document should align with:
 
 - `RUNTIME_BOUNDARY.md`
 - `SECURITY_POSTURE.md`
-- `CROSS_REPO_COMPATIBILITY.md`
-- `DEGRADED_MODE_MATRIX.md`
+- `../governance/CROSS_REPO_COMPATIBILITY.md`
+- `../operations/DEGRADED_MODE_MATRIX.md`
 - `PUBLIC_RUNTIME_SURFACES.md`
-- `REPO_COMPATIBILITY_POLICY.md`
+- `PUBLIC_API_CONTRACT.md` (the Python import surface)
+- `SYSCALL_REFERENCE.md` (per-syscall stability)
+- `../governance/REPO_COMPATIBILITY_POLICY.md`
 
 These docs answer different questions:
 
