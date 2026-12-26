@@ -462,3 +462,17 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
   `docker exec <api> sh -c "curl -s -o /dev/null -w %{http_code} http://127.0.0.1:8000<path>"`. 401 means the route is
   served; 404 means it is not. Never probe a path under `/platform/`: the SPA fallback answers 200 there.
 - **Evidence:** session notes, 2026-11-29 and 2026-12-07.
+
+## EXP-037 — `strong sandbox post-launch verification failed: isolation_state.import_guard_active, …` on an unrelated PR
+
+**Status:** Verified · **Category:** CI · Flaky test
+
+- **Cause:** a test's fake plugin-host process reports a made-up PID (`4242`). On a Linux runner,
+  `plugin_host._verify_post_launch_state` reads the real `/proc/<pid>`. If an unrelated process holds that PID, it
+  counts as "kernel observable" with no seccomp and shared namespaces, and the three guard fields read False. The
+  test then fails or passes depending on the runner's process table. Windows and macOS never see it.
+- **Resolution:** stub `AINDY.platform_layer.plugin_host.read_all_kernel_evidence` to `{"kernel_observable": False}` in
+  any test that drives a fake strong-runner process (autouse fixture in `test_sandbox_runner.py` and
+  `test_plugin_host_attestation_kill.py`). A rerun is not a fix. For a new fake process, add the same stub.
+- **Evidence:** #1148's Runtime Contracts, 2026-12-26 (`main` green on the same code). Reproduced by having the stub
+  return the unrelated-process evidence.
