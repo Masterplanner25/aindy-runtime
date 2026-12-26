@@ -1,7 +1,7 @@
 ---
 title: "Connector Registration + Authorized Outbound Contract (FR-1)"
 api_version: "1.0"
-last_verified: "2026-08-05"
+last_verified: "2026-12-25"
 status: current
 owner: "platform-team"
 ---
@@ -12,6 +12,13 @@ owner: "platform-team"
 > integrations via a runtime hook instead of a hardcoded `if/elif` ladder, and every
 > outbound call flows through a capability-enforced boundary that reuses the same
 > authorization stack `execute_tool` applies to agent tools.
+>
+> **Verified against source 2026-12-25.** The registration hook, dispatch envelope,
+> enforcement order and `transactional_email` rules held, and the app has adopted the hook
+> (`automation_execution_service.py` registers its connectors). Corrected: §4's retry rule
+> changed with EFFECT-OUTCOME-UNKNOWN-1 (a POST is no longer retried after it may have reached
+> the server), and §3's observability step gained `external.call.rejected` (FR-72).
+> `connector_service` and `email_channel` are public import targets (DEC-152).
 
 ---
 
@@ -75,7 +82,9 @@ register_connector("email", send_email, capability="outbound.email")
    so `resolve_secret(name)` is gated by the capability (lock a secret to it via
    `AINDY_SECRET_SCOPES`).
 5. **Observability** — the real op is wrapped in `perform_external_call`
-   (`external.call.started|completed|failed` events + timing).
+   (`external.call.started|completed|failed` events + timing). A call an open circuit
+   breaker refuses is `external.call.rejected` (operational class, no `error.*` event;
+   FR-72, DEC-151).
 
 A denial at steps 1–2 raises `OutboundCallDenied` **before any network I/O**;
 `dispatch_connector` maps it to `{"success": False, "denied": True, "error": …}`.
@@ -90,8 +99,16 @@ convention that new enforcement seams are inert by default.
 point that replaces app-side raw `urllib`. It routes through `authorized_external_call`
 (so authorization is enforced once, outside the retry loop) and adds:
 
-- **Retry with exponential backoff** on transport errors and retryable statuses
-  (408/429/500/502/503/504), bounded by `max_retries`.
+- **Retry with exponential backoff** (`backoff_base` 0.2 s, doubling, capped at
+  `backoff_cap` 5 s; `max_retries` default 2), but only where a retry cannot duplicate the
+  effect (EFFECT-OUTCOME-UNKNOWN-1 phase 3):
+  - a failure that **never reached the server** (connect / pool / write timeout, `408`, `429`)
+    is retried for **every** method;
+  - a failure that **may have been processed** (a read failure after sending, `500`/`502`/
+    `503`/`504`) is retried only when the request is idempotent: by default the method
+    (GET/HEAD/OPTIONS/TRACE/PUT/DELETE), or `idempotent=True` for a POST that is safe (for
+    example one carrying an idempotency key). Otherwise it raises `EffectOutcomeUnknown`
+    **without retrying**, because a blind POST retry is how one becomes two.
 - **Per-service circuit breaker** (`CircuitBreaker(name="outbound:<service>")`): after
   `failure_threshold` consecutive failures the circuit opens and calls fail fast with
   `CircuitOpenError` until the recovery timeout elapses.
@@ -136,7 +153,7 @@ If you cannot deliver reliably, do not register this type; leave it to runtime S
 
 ## 6. App-side adoption (the contract this satisfies)
 
-The app deletes its `if/elif` connector ladder in
+**Done (app side):** the app deleted its `if/elif` connector ladder in
 `apps/automation/services/automation_execution_service.py::execute_automation_action` and
 registers each connector via `register_connector`; outbound calls become
 authorized / allow-listed / rate-limited by the runtime, and credentials resolve from a
