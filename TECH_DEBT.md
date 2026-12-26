@@ -18111,3 +18111,19 @@ on workflows) and provenance.
 
 **Fix shape.** Either wrap `/platform/nodus` onto `register_nodus_workflow(kind="script")` and
 deprecate the store, as §9 planned, or record a decision that the two stay separate and why.
+
+## SANDBOX-GATE-ORDER-1 — the sandbox escape suite runs on the release tag but does not gate the release 🟡 P3 (found 2026-12-25, verifying `SECURITY_POSTURE.md`)
+
+**Status: OPEN.**
+
+`SECURITY_POSTURE.md` called the escape suite "a release gate on every version tag", and
+`RELEASE_CHECKLIST.md` §16 calls it "the primary gate". It runs on every `v*` tag
+(`sandbox-escape-linux.yml`), but `publish.yml` also starts on that tag and no job in its `needs:`
+chain waits for it. So the wheel reaches PyPI whether or not the suite passes, and the
+checklist's "confirm this job is green on the release tag" happens after publishing. A sandbox
+regression would be found only after it shipped. The `SANDBOX_ESCAPE_AUDIT.md` entry records the
+result afterwards; it does not stop anything.
+
+**Fix shape.** Have `publish.yml` `workflow_call` the escape suite before `publish-pypi`, as it
+already does for Boot Smoke, or decide that the after-the-fact check is enough and change both docs
+to stop calling it a gate. A new required step adds Docker time to every release.
