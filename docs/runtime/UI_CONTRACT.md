@@ -1,6 +1,6 @@
 ---
 title: "Runtime → UI Contract"
-last_verified: "2026-11-30"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -12,18 +12,41 @@ Defines what the platform SPA (`@aindy/ui-kit` + `platform/src/`) can rely on fr
 
 See `CROSS_REPO_COMPATIBILITY.md` for the breaking-change policy.
 
+> **Re-verified 2026-12-26** against the runtime, `platform/src/` and `aindy-ui-kit/src/`.
+> - **Still true:** every canonical route in the table is served (checked against
+>   `route_inventory.json`); the `FEATURE_FLAGS` values; the `RUNTIME_ROUTES` staging block;
+>   the asset-404 rule; the envelope header.
+> - **Corrected:** boot-mode detection was **never wired** in the platform SPA, and the field
+>   path was wrong (UI-BOOT-MODE-UNWIRED-1). `is_admin` comes from the JWT claims, not the
+>   login body. The CORS expose list was missing `X-Version-Warning`. Every "Leakage Risk" is
+>   closed.
+
 ---
 
 ## Boot Mode Detection
 
-`GET /api/version` → `data.system.runtime.boot_mode`
+`GET /api/version` → `runtime.boot_mode`. The response is a bare body (`return_result=True`),
+not an envelope.
 
-Used by `PlatformHomeRedirect` (via `bootIdentity` in `aindy-ui-kit/src/api/auth.js`)
-to choose the post-login redirect destination (`/agent` vs `/flows`).
+> **Corrected 2026-12-26 — this section described a wiring that does not exist
+> (UI-BOOT-MODE-UNWIRED-1).**
+> - **Wrong path:** it gave the path as `data.system.runtime.boot_mode`. There is no `data`
+>   and no `system` in `/api/version`.
+> - **No `/api/version` call:** `PlatformHomeRedirect`, `PlatformShell` and `AgentConsole`
+>   read `system.runtime.boot_mode` from ui-kit's `SystemContext`. That context is filled by
+>   `bootIdentity()`, which calls `ROUTES.IDENTITY.BOOT` = `/apps/identity/boot`, an **app**
+>   route ("monolith-only, not served by aindy-runtime" in ui-kit's own route table). Nothing
+>   in the SPA calls `/api/version`.
+> - **Boot skipped entirely:** the platform SPA mounts `<SystemProvider skipBoot>` and has
+>   since 2026-05-24, so it never calls `bootIdentity` at all. `boot_mode` stays ui-kit's
+>   default, `"unknown"`, on every deployment, and the `"runtime-only"` branches (redirect to
+>   `/flows`, the shell and console variants) never run.
+> - **The CI pin** (`test_boot_mode_field_in_version_metadata_ui`) asserts that the field
+>   exists on `/api/version`'s response model. That stays true, but nothing consumes the field.
 
-**Invariant:** The `boot_mode` string must always be present in the version response.
-Removing it or changing the nesting path (`data.system.runtime.boot_mode`) is a
-breaking change for the platform SPA.
+**Invariant (as written; currently unconsumed):** the `boot_mode` string must always be present in
+the version response at `runtime.boot_mode`. Removing it or changing its path is a breaking
+change for any client that reads it.
 
 **Stable values:** `"runtime-only"`, `"full"`.
 
@@ -37,14 +60,19 @@ The platform SPA calls auth endpoints via `loginUser`, `registerUser`, and
 `bootIdentity` from `aindy-ui-kit/src/api/auth.js`. All three call
 `.then(unwrapEnvelope)` on the response.
 
-**Invariant:** The unwrapped response must include:
+**Invariant:** The unwrapped login response is `{access_token, token_type}`, and the access
+token's JWT payload carries the claims the UI reads:
 
-| Field | Used by |
-|---|---|
-| `access_token` | `AuthContext` — stored as Bearer token |
-| `is_admin` | `PlatformGuard` — determines redirect vs `<NotAdmin />` |
+| Field | Where | Used by |
+|---|---|---|
+| `access_token` | login response body | `AuthContext` — stored as Bearer token |
+| `is_admin` | **JWT claim** in that token (decoded client-side) | `AuthContext.isAdmin` → `PlatformGuard` — redirect vs `<NotAdmin />` |
 
-Removing either field breaks the login flow. Adding fields is safe.
+*Corrected 2026-12-26:* this table listed `is_admin` as a field of the login response. It is not.
+`POST /auth/login` returns only `access_token` and `token_type`, and `create_access_token` puts
+`is_admin` (with `sub` and `email`) **in the token**. Removing the claim, or the token, breaks
+the login flow. Adding fields is safe. `registerUser` gets a uniform `202` with no token (since
+2.0.0), so a session starts only from login.
 
 `POST /auth/password/change` (Bearer JWT; `{"current_password", "new_password"}`) returns the
 same envelope-wrapped `access_token`. A UI that wires a "Change password" control **must**
@@ -201,8 +229,9 @@ envelope has no `.length`, so the empty-state branch did not fire either.
   route renders differently depending on which page was opened first.
 
 Browser clients on another origin can read it: the runtime lists it in
-`Access-Control-Expose-Headers` along with `X-Trace-ID`, `X-Request-ID`, `X-EU-ID` and
-`X-API-Version`. Before FR-19 none of those were readable cross-origin — `allow_headers` governs
+`Access-Control-Expose-Headers` along with `X-Trace-ID`, `X-Request-ID`, `X-EU-ID`,
+`X-API-Version` and `X-Version-Warning` (*the last added to this list 2026-12-26; it was
+already exposed*). Before FR-19 none of those were readable cross-origin — `allow_headers` governs
 the *request* direction, and a browser exposes only the CORS safelist unless the server names the
 rest.
 
@@ -212,16 +241,19 @@ on shape.
 
 ## Leakage Risks
 
-1. **ROUTES constants referencing unserved paths** — tracked in TECH_DEBT.md as
-   `OPER-DEFER-001`, `OPER-DEFER-002`, `RIPPLE-ROUTES-001`. These are gated by
-   `FEATURE_FLAGS`; do not remove the gates before the backend routes land.
+*Corrected 2026-12-26:* all three risks below are **closed**. They are kept as history. The
+live risk is the boot-mode one at the top of this document (UI-BOOT-MODE-UNWIRED-1).
 
-2. **ui-kit publish gap** — any quarantine commit to `@aindy/ui-kit` source that
-   removes ROUTES groups used by the monolith must not be published until
-   ROUTES-CONSUMER-SPLIT-1 is resolved.
+1. ~~**ROUTES constants referencing unserved paths**~~ — `OPER-DEFER-001` / `-002` closed
+   2026-06-15, and their flags are `true`. `RIPPLE-ROUTES-001` closed 2026-11-30: the flag is
+   gone and the Trace Graph page reads a runtime route. Keep the `FEATURE_FLAGS` mechanism for
+   the next unserved path.
 
-3. **`VITE_API_BASE_URL` bakes `localhost` into the bundle** — see PLATFORM-UI-ENV-1.
-   Remote deployments require explicit `VITE_API_BASE_URL` at build time.
+2. ~~**ui-kit publish gap**~~ — `ROUTES-CONSUMER-SPLIT-1` closed 2026-06-03 (Option B: shared
+   table, consumer-local policy).
+
+3. ~~**`VITE_API_BASE_URL` bakes `localhost` into the bundle**~~ — `PLATFORM-UI-ENV-1` closed
+   2026-06-05.
 
 ---
 
