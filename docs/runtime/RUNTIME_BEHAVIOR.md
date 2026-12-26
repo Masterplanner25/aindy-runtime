@@ -1,6 +1,6 @@
 ---
 title: "Runtime Behavior"
-last_verified: "2026-09-17"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -9,24 +9,49 @@ owner: "platform-team"
 
 This document describes the current runtime behavior of the FastAPI backend as implemented in `AINDY/main.py`.
 
+> **Re-verified 2026-12-26.** Corrected inline:
+> - **§1 startup:** this list is now the 15 numbered phases in `AINDY/startup.py::lifespan`.
+>   `main.py` delegates to that function.
+> - **§4.1 retry:** the doc said all retry defaults have `backoff_ms=0`. Four policies declare
+>   200–500 ms, and nothing applies it (RETRY-BACKOFF-1).
+> - **§5:** the `POST /auth/register` signup seeding, `identity.created`,
+>   `health.readiness.completed` and `RippleEdge` describe the pre-split monolith. None of them
+>   is in this runtime.
+> - **§6 shutdown:** six services are stopped now, not two.
+> - **Request metrics:** written by a batched background writer, not a per-request session.
+>
+> Several bullets name app-domain routes (Task, Genesis, ARM, Research, …). Those are
+> `aindy-apps-monolith` and are kept as history.
+
 ## 1. Application Startup Flow
 - Entry point is `AINDY/main.py`.
 - The FastAPI app is created with a single `lifespan` context manager. Deprecated `@app.on_event("startup")` handlers are no longer used.
-- Startup sequence:
-  1. Reset runtime state and publish initial startup status.
-  2. Resolve and validate the active deployment profile, then enforce `SECRET_KEY`, Redis, and event-bus guards required by that profile.
-  3. Initialize cache backend via `AINDY_CACHE_BACKEND`.
-  4. Verify Mongo connectivity and record explicit degraded state when Mongo-backed features are optional but unavailable.
-  5. Validate queue backend and worker expectations when distributed execution is configured, and fail fast in production if the queue falls back to an unsafe in-memory mode.
-  6. Bootstrap the runtime-owned schema on a blank database, enforce the
-     runtime schema contract when `AINDY_ENFORCE_SCHEMA=true`, and allow
-     additive-safe reconciliation only when `AINDY_SCHEMA_RECONCILE=true`.
-  7. Acquire background-task leadership and start APScheduler only on the leader. For `lease-elected` profiles the leader is the holder of the atomic `background_task_leases` lease (LEASE-1); for `in-process` (`single-instance`) it is the local process.
-  8. Register syscall handlers, canonical flow nodes, and flows.
-  9. Restore dynamic platform registrations from the DB and surface incomplete restore as an explicit unsafe degraded state.
-  10. Start the event-bus subscriber and record whether WAIT/RESUME propagation is cross-instance or local-only.
-  11. Rehydrate waiting execution state and fail fast in production if rehydration cannot complete safely.
-  12. Publish final startup-complete state.
+- Startup sequence (*corrected 2026-12-26*: the lifespan lives in `AINDY/startup.py`, and
+  `main.py`'s `lifespan` delegates to it; these are its numbered phases):
+  1. Validate startup configuration and deployment-profile guards (`SECRET_KEY`, Redis,
+     event bus), then start OpenTelemetry and select the cache backend (`AINDY_CACHE_BACKEND`).
+  2. *(Phase 3)* Initialise MongoDB; record a degraded state if Mongo is optional and down.
+  3. *(Phase 4)* Validate the queue backend and worker capacity. Fail fast in production if
+     distributed execution would fall back to in-memory.
+  4. *(Phase 4.5)* Reset tenant concurrency counters left over from the previous process.
+  5. *(Phase 5)* Bootstrap or validate the runtime-owned schema (`AINDY_ENFORCE_SCHEMA`,
+     `AINDY_SCHEMA_RECONCILE`).
+  6. *(Phases 5.5–5.7)* Promote `AINDY_BOOTSTRAP_ADMIN_EMAIL` to admin (grant-only), seed the
+     system agents, and report the outbound-email route (warn-only).
+  7. *(Phase 6)* Bootstrap the development API key state.
+  8. *(Phase 7)* Start background services and decide the background role. APScheduler runs
+     on the leader only: the `background_task_leases` holder for `lease-elected` profiles, the
+     local process for `in-process` (`single-instance`).
+  9. *(Phases 8–9)* Register syscall handlers, flow nodes and flows.
+  10. *(Phase 10)* Restore dynamic platform registrations from the DB. An incomplete restore
+      is an explicit unsafe degraded state.
+  11. *(Phase 11)* Validate router execution boundaries (the route-execution guard).
+  12. *(Phase 12)* Recover stuck runs.
+  13. *(Phase 13)* Start the event-bus subscriber and record whether WAIT/RESUME
+      propagation is cross-instance or local-only.
+  14. *(Phase 14)* Rehydrate waiting state and drain buffered events. Fail fast in
+      production if this can't complete safely.
+  15. *(Phase 15)* Run startup hooks, then publish the startup-complete state.
 - Router registration occurs through the route modules under `AINDY/routes/` and the runtime registry wiring.
 - `main.py` now serves only the root route directly; domain endpoints are router-backed.
 
@@ -71,7 +96,7 @@ This document describes the current runtime behavior of the FastAPI backend as i
 ## 3. Database Session Lifecycle
 - Per-request SQLAlchemy sessions are provided by `get_db()` in `AINDY/db/database.py`.
 - Startup and shutdown logic in `main.py` uses explicit `SessionLocal()` blocks with `try/finally`.
-- Request metrics middleware creates its own short-lived session to persist `RequestMetric` rows.
+- Request metrics middleware hands each `RequestMetric` to a batched background writer (`AINDY/core/request_metric_writer.py`: a 10,000-entry queue flushed every 5 s in batches of 200). It is stopped on shutdown. *Corrected 2026-12-26:* this said the middleware opens its own short-lived session per request.
 - MongoDB uses a process-level client singleton in `AINDY/db/mongo_setup.py`; shutdown now attempts to close the client in the lifespan shutdown path.
 - `/health` now includes `runtime_conditions`, which lists active degraded runtime states with a concrete classification:
   - `safe_degraded`
@@ -140,6 +165,9 @@ This document describes the current runtime behavior of the FastAPI backend as i
 
 ## 4. Execution Registration
 - Canonical flow execution is registered during startup from `runtime.flow_definitions`.
+- *Note 2026-12-26:* task, genesis and watcher-ingest flows are registered by
+  `aindy-apps-monolith`, not by this runtime. For the watcher route this dependency is
+  WATCHER-FLOW-OWNERSHIP-1.
 - The flow engine is a first-class runtime component and is not a side utility.
 - Current execution-facing domains route through flows and/or orchestrators rather than ad hoc route logic:
   - task
@@ -153,13 +181,16 @@ This document describes the current runtime behavior of the FastAPI backend as i
 - `RetryPolicy` is a frozen dataclass: `max_attempts`, `backoff_ms`, `exponential_backoff`, `high_risk_immediate_fail`.
 - `resolve_retry_policy(execution_type, ...)` is the single resolver. Hardcoded values in `flow_engine`, `nodus_adapter`, and `async_job_service` have been replaced with calls to the resolver.
 - Per-run node overrides: `run_nodus_script_via_flow(node_max_retries=N)` injects `flow["node_configs"]["nodus.execute"]["max_retries"] = N`. The flow engine reads this at the retry gate via `resolve_retry_policy(node_max_retries=...)`. The shared `NODUS_SCRIPT_FLOW` constant is never mutated.
-- Every `ExecutionUnit` carries `extra["retry_policy"]` (JSONB) populated by `require_execution_unit()` at gate time, making the policy observable without importing `RetryPolicy` at the read site.
-- Current defaults (all `backoff_ms=0` - no sleep between retries anywhere in the execution layer):
-  - Flow nodes: `max_attempts=3`
-  - Agent low/medium risk: `max_attempts=3`
-  - Agent high risk: `max_attempts=1`, `high_risk_immediate_fail=True`
-  - Async jobs: `max_attempts=1` (no retry by default)
-  - Nodus scheduled: `max_attempts=3`, overridable per `NodusScheduledJob.max_retries`
+- Every `ExecutionUnit` carries `extra["retry_policy"]` (JSONB) populated by `require_execution_unit()` at gate time. *Note 2026-12-26:* nothing reads it. It ignores per-node and per-job overrides and labels agent units high-risk (RETRY-EU-METADATA-1). Don't treat it as the effective policy.
+- Current defaults (`core/retry_policy.py`):
+  - Flow nodes: `max_attempts=3`, `backoff_ms=200`, exponential
+  - Agent low/medium risk: `max_attempts=3`, `backoff_ms=200`, exponential
+  - Agent high risk: `max_attempts=1`, `backoff_ms=0`, `high_risk_immediate_fail=True`
+  - Async jobs: `max_attempts=1` (no retry by default), `backoff_ms=500`
+  - Nodus scheduled: `max_attempts=3`, `backoff_ms=300`, overridable per `NodusScheduledJob.max_retries`
+- *Corrected 2026-12-26:* this said all policies have `backoff_ms=0`. Four declare a backoff,
+  but **no retry loop applies it**: `_sleep_before_retry` has no callers, so retries are still
+  immediate (RETRY-BACKOFF-1). `/platform/flows` reports the declared value.
 - See `docs/runtime/RETRY_POLICY.md` for full data-flow diagrams and per-path behavior.
 
 ## 5. Middleware, Logging, and Error Handling
@@ -198,10 +229,10 @@ This document describes the current runtime behavior of the FastAPI backend as i
   Redis-backed deployment would count every guest call twice. The governor's *reserve* still
   runs in the worker under the forwarded attribution scope; it is real only with a
   Redis-backed resource manager.
-- `RippleEdge` rows are now created from `SystemEvent` parentage and can additionally link source events to stored memory nodes.
+- ~~`RippleEdge` rows are now created from `SystemEvent` parentage~~ — *corrected 2026-12-26:* there is no `RippleEdge` in this runtime. Causal links between events are `event_edges` rows (`AINDY/db/models/event_edge.py`). Event-to-memory links are `memory_nodes.source_event_id` / `root_event_id`.
 - Required execution lifecycle events are emitted on core execution paths.
-- Research, LeadGen, Freelance, Agent, Automation, Task, Goals, and Genesis route executions now share the centralized execution wrapper (`core/execution_service.py`) or pass through canonical execution envelopes that standardize `trace_id`, lifecycle events, and response shape.
-- Auth, Analytics, ARM, Main-calculation, and Memory routes now also pass through the lighter route-layer execution pipeline in `core/execution_pipeline.py` / `core/execution_helper.py`, which preserves existing route response shapes while adding request-level trace/event handling.
+- *(Pre-split; these domains are `aindy-apps-monolith`.)* Research, LeadGen, Freelance, Agent, Automation, Task, Goals, and Genesis route executions now share the centralized execution wrapper (`core/execution_service.py`) or pass through canonical execution envelopes that standardize `trace_id`, lifecycle events, and response shape.
+- Auth, Analytics, ARM, Main-calculation, and Memory routes now also pass through the lighter route-layer execution pipeline in `core/execution_pipeline/` (a package) / `core/execution_helper.py`, which preserves existing route response shapes while adding request-level trace/event handling.
 - Required outbound lifecycle events are emitted for instrumented external interactions through `platform_layer/external_call_service.py`.
 - Successful non-flow operational paths now also emit durable events where implemented, including:
   - `health.liveness.completed` — **a digest, not a snapshot, and not one per probe (FR-18, 2026-08-22).**
@@ -211,17 +242,18 @@ This document describes the current runtime behavior of the FastAPI backend as i
     26-key health response on **every** probe; driven by a container healthcheck timer rather
     than by traffic, that reached 99.6% of one deployment's database. The full snapshot is available from
     `GET /health/detail`; see `AINDY/core/health_liveness_signal.py`.
-  - `health.readiness.completed`
-  - `identity.created`
+  - ~~`health.readiness.completed`~~, ~~`identity.created`~~ — *corrected 2026-12-26:* neither is emitted anywhere in `AINDY/`
   - `auth.register.completed`
   - `auth.login.completed`
   - `auth.password.changed` (payload carries the email only — never either password)
-- `POST /auth/register` also performs synchronous signup initialization before returning:
-  - creates the user row
-  - seeds the first identity memory node
-  - creates a baseline score row
-  - creates an initialized execution placeholder
-  - emits required signup lifecycle events
+- `POST /auth/register` (*corrected 2026-12-26*) creates the user row, emits the required
+  `auth.register.completed` event, sends the verification email, and returns a uniform
+  **202 with no token**. It seeds nothing else.
+  - Signup seeding (identity row, score, first memory node, initial agent run) is the app's.
+    `apps/identity/bootstrap.py` registers an event handler on `auth.register.completed` that
+    does it on its own session. A bare runtime does no seeding.
+  - `auth_router.py` still has a module-level `initialize_signup_state = None` with no
+    reader, left over from the in-process version.
 - Async heavy-execution jobs now emit:
   - `execution.started` immediately on submission
   - `async_job.started` when the worker begins queued execution
@@ -236,7 +268,7 @@ This document describes the current runtime behavior of the FastAPI backend as i
 - Agent execution now performs pre-run memory recall and injects categorized context (`similar_past_outcomes`, `relevant_failures`, `successful_patterns`) before deterministic execution begins.
 - Required `SystemEvent` persistence failures now attempt a fallback `error.system_event_failure` record and then raise fail-closed.
 - Infinity loop decisions can now be memory-weighted in addition to KPI- and feedback-weighted, using ranked memory signals built before `run_loop()`.
-- A canonical execution-envelope unification layer now exists at `core/execution_gate.py`. `require_execution_unit()` gates execution before dispatch at route entry points (non-fatal, idempotent). `to_envelope()` produces the shared `{eu_id, trace_id, status, output, error, duration_ms, attempt_count}` shape. Agent, automation, flow, and platform routes now embed `execution_envelope` in responses. Execution-envelope normalization remains incomplete for Task, Genesis, Watcher, and ARM domain routes, which still return domain-only payloads.
+- A canonical execution-envelope unification layer now exists at `core/execution_gate.py`. `require_execution_unit()` gates execution before dispatch at route entry points (non-fatal, idempotent). `to_envelope()` produces the shared `{eu_id, trace_id, status, output, error, duration_ms, attempt_count}` shape. Agent, automation, flow, and platform routes now embed `execution_envelope` in responses. Execution-envelope normalization remains incomplete for the app's Task, Genesis and ARM domain routes, which still return domain-only payloads. *(Corrected 2026-12-26: Watcher removed. The runtime's `POST /watcher/signals` adds `execution_envelope` to its result.)*
 - Global exception handlers normalize responses for:
   - `HTTPException`
   - `RequestValidationError`
@@ -244,9 +276,18 @@ This document describes the current runtime behavior of the FastAPI backend as i
 
 ## 6. Shutdown Behavior
 - Shutdown is handled in the same `lifespan` context manager.
-- Current shutdown actions:
-  - stop background task leadership/heartbeat
+- Current shutdown actions (*corrected 2026-12-26*; in this order, sharing one
+  `AINDY_SHUTDOWN_TIMEOUT_SECONDS` budget, each failure non-fatal):
+  - emit `system.shutdown`
+  - stop the background elector, releasing the lease so a standby takes over without waiting
+    out the TTL
+  - stop the async job service
+  - stop the memory ingest queue (draining it)
+  - stop the request-metric writer
   - stop APScheduler
+  - stop the event bus
+  - close the Mongo client
+  - dispose the SQLAlchemy engine (outside test mode)
 - This is materially different from the older daemon-thread model. The app now has an explicit shutdown path.
 
 ## 7. Runtime Risks That Still Exist
@@ -254,7 +295,7 @@ This document describes the current runtime behavior of the FastAPI backend as i
 - Mongo-backed features are optional unless `MONGO_REQUIRED=true`. When Mongo is optional and unavailable, the runtime now stays up in an explicitly degraded state instead of failing silently.
 - Request metrics persistence is best-effort; failures are logged and swallowed.
 - The app is still a monolith: API, scheduler leadership, orchestration, and some execution logic share the same process.
-- Thread-mode queue cap (100 jobs) is a hard ceiling with no overflow; the autonomous submit path self-defers on saturation, but explicit-submit callers still receive `QueueSaturatedError`. Production deployments should use `EXECUTION_MODE=distributed` (enforced by `docker-compose.prod.yml`). See SYSMAX-1 in `TECH_DEBT.md`.
+- Thread-mode queue cap (100 jobs; `AINDY_ASYNC_QUEUE_MAXSIZE` / `MAX_QUEUE_SIZE`) is a hard ceiling with no overflow; the autonomous submit path self-defers on saturation, but explicit-submit callers still receive `QueueSaturatedError`. Production deployments should use `EXECUTION_MODE=distributed` (enforced by `docker-compose.prod.yml`). See SYSMAX-1 in `TECH_DEBT.md`.
 - Manifest bootstrap modules and trusted in-process dynamic plugin nodes remain
   trusted code execution, not sandboxed extensions. Third-party plugin nodes
   now execute through a subprocess boundary instead of being imported into the
