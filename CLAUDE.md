@@ -248,6 +248,7 @@ A soak assertion must not be stricter than the contract.
 ### Open — P2 and below
 
 - **API-CONTRACT-UNENFORCED-1** — P2: the app's imports outran `PUBLIC_API_CONTRACT.md` (24 undeclared, classified by DEC-152); nothing checks app → runtime imports. Open for the app-side guard; ask in the next APP_HANDOFF.
+- **ALEMBIC-TABLE-LIST-1** — both repos' hand-copied `_RUNTIME_TABLES` drifted: runtime's lacks 5 of its own tables, app's lacks 6 (+ `memory_nodes`). Add a new runtime table to both until derived.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.

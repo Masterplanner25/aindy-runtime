@@ -1,11 +1,16 @@
 ---
 title: "Database Ownership Contract"
-last_verified: "2026-05-20"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Database Ownership Contract
+
+> **Verified against source 2026-12-25 (runtime `main`, app `81c76c9`).** The registration
+> contract held. Corrected: the runtime model list was missing six tables, and **Migration
+> Ownership** described the pre-split single Alembic tree. Each repo now has its own tree, kept
+> apart by two hand-copied table lists that have drifted (`ALEMBIC-TABLE-LIST-1`).
 
 
 This document defines the runtime-vs-app database ownership boundary for the
@@ -18,8 +23,8 @@ Ownership note:
   ORM model set under `AINDY/db/`
 - apps own their domain ORM models and load them into the shared metadata
   through app bootstrap
-- the current monolith still uses one Alembic tree, but ownership of revisions
-  should now be treated as explicit
+- each repo has its own Alembic tree: the runtime's (`alembic_version_runtime`) for
+  runtime tables, the app's for app tables (see **Migration Ownership**)
 
 Reading rule:
 
@@ -39,6 +44,11 @@ The current model-loading shape is:
    from each owning app bootstrap file.
 4. Those app model imports extend the same `Base.metadata`.
 
+Two runtime tables arrive by other routes: `effect_records` / `effect_reversals` through the
+`AINDY.db.models` package `__init__` (which any `AINDY.db.models.<x>` import runs), and
+`memory_nodes` through `AINDY.memory.memory_persistence`, which `AINDY/db/schema_contract.py`
+imports.
+
 This is the contract the split must preserve:
 
 - runtime-only boot must be able to import runtime models without `apps/`
@@ -47,23 +57,26 @@ This is the contract the split must preserve:
 
 ## Runtime-Owned Models
 
-Runtime-owned SQLAlchemy models live under `AINDY/db/models/` and should move
-with `aindy-runtime`.
+Runtime-owned SQLAlchemy models live under `AINDY/db/models/` (37 tables as of 2026-12-25),
+plus `memory_nodes` in `AINDY/memory/memory_persistence.py`.
 
 Model categories:
 
 - identity and platform access:
-  `user`, `user_identity`, `api_key`
+  `user`, `user_identity`, `api_key`, `user_provider_key` (FR-59),
+  `mcp_oauth` (`mcp_oauth_clients`, `mcp_oauth_grants`; DEC-125..130)
 - agent runtime persistence:
   `agent`, `agent_registry`, `agent_run`, `agent_event`
 - execution, waits, and scheduler infrastructure:
   `execution_unit`, `flow_run`, `waiting_flow_run`,
   `background_task_lease`, `job_log`, `event_edge`,
-  `nodus_scheduled_job`
+  `nodus_scheduled_job`, `nodus_workflow`
+- effect ledger: `effect_record`, `effect_reversal`
 - memory and observability infrastructure:
   `memory_metrics`, `memory_node_history`, `memory_trace`,
   `memory_trace_node`, `request_metric`, `system_event`,
-  `system_health_log`, `system_state_snapshot`
+  `system_health_log`, `system_state_snapshot`; and `memory_nodes`
+  (pgvector; created by `create_all`, deliberately not Alembic-tracked)
 - runtime-managed dynamic platform state:
   `capability`, `dynamic_flow`, `dynamic_node`,
   `webhook_subscription`
@@ -99,8 +112,10 @@ Current app-owned categories include:
   order, client, delivery, refund, and webhook-related tables
 - rippletrace:
   ripple, playbook, strategy, pin, and drop tables
-- authorship, autonomy, and social:
-  their domain-specific tables under the owning app packages
+- identity, authorship, autonomy:
+  one table each under the owning app package
+
+(`social` and `agent` own no SQLAlchemy tables; `apps/agent/models/` holds re-export shims.)
 
 Rules:
 
@@ -133,58 +148,52 @@ The important boundary is ownership, not a separate SQLAlchemy base.
 
 ## Migration Ownership
 
-Current monolith state:
+*(Rewritten 2026-12-25. The old text described one Alembic tree in the monolith that would
+also carry runtime schema changes "as a dependency update". That is no longer how it works.)*
 
-- one Alembic environment lives under `alembic/`
-- `alembic/env.py` imports runtime model registry first, then
-  `apps.bootstrap.bootstrap_models()`
-- the resulting `Base.metadata` contains both runtime-owned and app-owned
-  tables for autogeneration and migration application
+**Two trees, one database.**
 
-Expected split behavior without a migration-system rewrite:
+| | Runtime | App |
+|---|---|---|
+| Tree | `alembic/` in `aindy-runtime` (`NNNN_short_description.py`) | `alembic/alembic/` in `aindy-apps-monolith` |
+| Version table | `alembic_version_runtime` | Alembic's default |
+| Owns | runtime tables | app tables |
+| Shipped | **not in the wheel** (only `AINDY*` is packaged); the head is the packaged constant `RUNTIME_ALEMBIC_HEAD_REVISION` in `AINDY/db/alembic_head.py` | in the app repo |
+| Keeps out the other's tables | `include_object` keeps only names in `_RUNTIME_TABLES` | `include_object` drops names in its own `_RUNTIME_TABLES` copy |
 
-- `aindy-runtime` owns runtime model definitions and the contract for their
-  tables
-- `aindy-runtime` also owns blank-database bootstrap for those runtime tables
-  through packaged ORM metadata in `AINDY/db/schema_contract.py`
-- `aindy-apps-monolith` owns the deployment-specific Alembic tree for the
-  combined application database
-- runtime schema changes should be consumed by the apps repo as a dependency
-  update, then represented in the apps repo's migration history
-- app schema changes remain fully owned by the apps repo and land in that same
-  Alembic tree
+**The two `_RUNTIME_TABLES` lists are hand-copied** (the app's comment says to keep them in
+sync), and nothing checks them. Measured 2026-12-25 (`ALEMBIC-TABLE-LIST-1`):
+- the runtime's list lacks five runtime tables (`effect_reversals`, `mcp_oauth_clients`,
+  `mcp_oauth_grants`, `nodus_workflows`, `user_provider_keys`), so runtime autogenerate never
+  sees changes to them; it still lists `nodus_trace_events`, dropped by `0009`;
+- the app's list also lacks `effect_records`, so app autogenerate treats six runtime tables, and
+  `memory_nodes`, as its own. No app migration has touched them yet.
 
-This keeps one migration authority per deployed database while avoiding a
-premature multi-repo Alembic split.
+**Blank-database and installed-wheel path:** `aindy-runtime bootstrap-schema` creates runtime
+tables from packaged ORM metadata (`AINDY/db/schema_contract.py`) and stamps
+`alembic_version_runtime` at the packaged head, with exit codes `0` done / `3` re-run with
+`--reconcile` / `4` stop. `memory_nodes` comes from `create_all`, never Alembic.
 
-Important extracted-runtime nuance:
+Operator surface (unchanged and verified):
 
-- the runtime repo is self-hostable for runtime-owned tables without importing
-  monolith migration artifacts
-- blank-database bootstrap is automatic from packaged metadata
-- additive-safe upgrade reconciliation is runtime-owned, but explicit:
-  operators must opt into it with `AINDY_SCHEMA_RECONCILE=true`
-- once the runtime detects unsafe drift, it fails closed and requires manual
-  intervention instead of silently mutating a live schema
-- the runtime now also emits machine-readable drift classes and remediation
-  categories so operators can distinguish additive reconcile, offline
-  migration, and manual repair cases
-- the runtime also exports an inspection-only schema contract through
-  `python -m AINDY.db.schema_ops inspect --format json`, plus matching
-  `schema_inspection` and `schema_contract` metadata on `/health` and `/ready`
-- see `docs/runtime/SCHEMA_LIFECYCLE.md` for the current operator workflow
+- additive-safe startup reconcile is opt-in: `AINDY_SCHEMA_RECONCILE=true`
+- unsafe drift fails closed, with machine-readable drift classes and remediation categories
+- `python -m AINDY.db.schema_ops inspect --format json` exports the inspection-only contract;
+  `/health` and `/ready` carry `schema_inspection` and `schema_contract`
+- see `docs/runtime/SCHEMA_LIFECYCLE.md` for the operator workflow
 
 ## Migration Authoring Rules
 
-Until the repos are fully split:
-
-- continue using the existing `alembic/versions/` tree in the monolith
-- when a migration changes only runtime-owned tables, document it as
-  runtime-owned in the revision message or review context
-- when a migration changes app-owned tables, the owning app remains
-  responsible even though the file still lives in the shared Alembic tree
-- mixed runtime-plus-app migrations should be treated as temporary debt and
-  avoided where practical
+- **A runtime table changes only through a runtime migration**, in this repo's `alembic/`:
+  idempotent (`IF NOT EXISTS` / `IF EXISTS`), blank-DB safe (DML or `CREATE INDEX ON <table>`
+  inside a `pg_tables` existence guard, ALEMBIC-FRESH-DB-1), with `RUNTIME_ALEMBIC_HEAD_REVISION`
+  bumped and a schema-contract version bump. See CLAUDE.md § Alembic conventions and § Schema
+  contract version protocol.
+- **Add a new runtime table to both `_RUNTIME_TABLES` lists** until `ALEMBIC-TABLE-LIST-1`
+  replaces them with something derived.
+- An app table changes only through an app migration.
+- A change that touches both needs a migration in each tree: they have separate version tables
+  and run separately.
 
 ## Test Boundary
 
