@@ -1,11 +1,25 @@
 ---
 title: "Idempotency Contract"
-last_verified: "2026-11-29"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Idempotency Contract
+
+> **Re-verified 2026-12-26.** These match the code: the strict-mode sections (FR-27,
+> IDEM-13, DEC-141/148), the gate outcome labels, the `action_id` algorithm, the stale
+> threshold, and the cleanup constants.
+>
+> **The sections written in May 2026 had drifted**, and are corrected inline:
+> - **Layer 1:** every index name and condition was wrong.
+> - **What engages the gate:** the guarantee comes from `SyscallEntry`, not
+>   `ExecutionUnit.extra` (IDEM-10).
+> - **Concurrent duplicates:** several passages still said they degrade unless the
+>   *application* adds advisory locking. Strict mode is now the default.
+> - **IDEM-6 and IDEM-7** were listed as open questions; both closed in June.
+> - **Retry backoff:** the doc said every policy has `backoff_ms=0`.
+> - **Stale figures:** the migration chain, schema version and test counts.
 
 ## Purpose and Scope
 
@@ -26,13 +40,17 @@ MongoDB collections are excluded (see **What This Contract Does Not Cover**).
 Partial unique indexes on runtime-owned tables prevent duplicate rows at the storage
 layer regardless of application logic:
 
-| Table | Index | Condition |
-|---|---|---|
-| `webhook_subscriptions` | `uq_webhook_subscriptions_url_event` | active rows only |
-| `platform_api_keys` | `uq_platform_api_keys_key_hash` | non-revoked rows only |
-| `execution_units` | `uq_execution_units_correlation_status` | pending/executing only |
-| `dynamic_flows` | `uq_dynamic_flows_name_version` | non-deleted rows only |
-| `dynamic_nodes` | `uq_dynamic_nodes_name_version` | non-deleted rows only |
+*Corrected 2026-12-26:* every index name and condition in this table was wrong. The real ones,
+from the models and migration `0002`:
+
+| Table | Index | Columns | Condition |
+|---|---|---|---|
+| `webhook_subscriptions` | `uq_webhook_subscriptions_event_url_active` | `(event_type, callback_url)` | `is_active = true` |
+| `platform_api_keys` | `uq_platform_api_keys_user_name_active` | `(user_id, name)` | `is_active = true` |
+| `platform_api_keys` | column `key_hash` `unique=True` | `key_hash` | all rows |
+| `execution_units` | `uq_execution_units_source` | `(source_type, source_id)` | both NOT NULL |
+| `dynamic_flows` | `uq_dynamic_flows_name` | `name` | all rows |
+| `dynamic_nodes` | `uq_dynamic_nodes_name` | `name` | all rows |
 
 These indexes are created by Alembic migration `0002_idempotency_constraints`. They are
 the last line of defense: a runtime bug that bypasses application-level checks will still
@@ -45,8 +63,11 @@ so runtime migrations never conflict with monolith migrations. Each migration sc
 idempotent when run against an already-migrated database because `CREATE TABLE IF NOT
 EXISTS` / `CREATE INDEX IF NOT EXISTS` guards are used throughout.
 
-Migration chain: `0001` (empty baseline) → `0002` (idempotency constraints) → `0003`
-(effect_records table) → `0004` (completed_at composite partial index for TTL cleanup).
+Migration chain at the time of writing: `0001` (empty baseline) → `0002` (idempotency
+constraints) → `0003` (effect_records table) → `0004` (completed_at composite partial index for
+TTL cleanup). *Since then:* the chain continues to `0022`. Effect-specific revisions include
+`0011` (EffectRecord tenant/session attribution, MEB-3b). The head is
+`RUNTIME_ALEMBIC_HEAD_REVISION` in `AINDY/db/alembic_head.py`.
 
 ### Layer 3 — Effect-Level Idempotency Gate (NF-5)
 
@@ -73,9 +94,19 @@ once for the same logical operation on `EXACTLY_ONCE` syscalls. It sits between 
    (handler exception, non-dict return, stable schema mismatch). The session is committed
    before close.
 
-4. **`AT_LEAST_ONCE` syscalls must not create any `EffectRecord` rows.** The gate is
-   only entered when `eu.extra["retry_policy"]["execution_guarantee"] == "EXACTLY_ONCE"`.
-   AT_LEAST_ONCE syscalls skip the gate entirely; no DB session is opened.
+4. **`AT_LEAST_ONCE` syscalls must not create any `EffectRecord` rows** (except under a
+   durable continued run, DUR-2, which engages the gate for any syscall). *Corrected
+   2026-12-26:* the gate does not read `eu.extra["retry_policy"]`. That lookup never matched the
+   id a syscall carries (IDEM-10). The guarantee comes from the **`SyscallEntry`**
+   (`entry.execution_guarantee`).
+
+   The gate engages when all of these hold:
+   - the entry declares `EXACTLY_ONCE` or `AT_MOST_ONCE`, or durable effects are active;
+   - the caller named an execution unit, and its id is a usable scope (`_gate_scope_engaged`);
+   - `AINDY_SYSCALL_IDEMPOTENCY` is on (the default), or durable effects are active, or the
+     entry is `AT_MOST_ONCE`.
+
+   Otherwise no gate session is opened.
 
 5. **A syscall without an `execution_unit_id` must skip the gate entirely.** The
    dispatcher captures `_orig_eu_id = context.execution_unit_id or ""` before
@@ -96,7 +127,11 @@ once for the same logical operation on `EXACTLY_ONCE` syscalls. It sits between 
    results in a unique-constraint violation — the losing insert is rolled back and the
    in-band recovery path in `_resolve_effect_record()` decides whether to return the
    cached result, reset a stale/failed row, or degrade to AT_LEAST_ONCE for a live
-   concurrent call. See **Stale Pending Recovery** below.
+   concurrent call. See **Stale Pending Recovery** below. *Note 2026-12-26:* with strict mode
+   on (the default since DEC-141, PostgreSQL), a concurrent caller never reaches this race. It
+   waits on the advisory lock and replays. See **Strict at-most-once under contention**.
+   `_resolve_effect_record` / `_complete_effect_record` are re-exports in `syscall_dispatcher.py`
+   of `resolve_effect_record` / `complete_effect_record` in `AINDY/kernel/effect_ledger.py`.
 
 ---
 
@@ -166,8 +201,11 @@ When `_resolve_effect_record()` attempts to `INSERT` a new pending row and recei
      `result_payload` (identical to the normal cache-hit path).
    - **`status="pending"` and `created_at >= now() - 900s`** — a live call is in
      flight. The gate degrades to `AT_LEAST_ONCE` for this invocation: return
-     `(False, None)` and log a warning. Strict at-most-once under concurrent retry
-     requires application-layer advisory locking.
+     `(False, None)` and log a warning. *Corrected 2026-12-26:* this said strict at-most-once
+     "requires application-layer advisory locking". The runtime does that locking itself:
+     strict mode (FR-27) is on by default (DEC-141). This branch is reached only off
+     PostgreSQL, with strict mode opted out, after a lock timeout, or after a winner's process
+     crash.
    - **`status="pending"` and `created_at < now() - 900s`** — stale abandoned row.
      Reset in-place: `status="pending"`, `completed_at=NULL`,
      `created_at=now()`. Commit. The dispatcher takes ownership of the slot and
@@ -181,8 +219,8 @@ contention, in the same transaction window, without any scheduler dependency.
 
 **Threshold rationale:** 15 minutes is chosen to exceed the maximum expected handler
 wall-clock time (including any downstream call timeouts) plus a safety margin.
-The value lives in `AINDY/kernel/syscall_dispatcher.py` as
-`STALE_PENDING_THRESHOLD_SECONDS = 900`.
+The value lives in `AINDY/kernel/effect_ledger.py` as
+`STALE_PENDING_THRESHOLD_SECONDS = 900` (*corrected 2026-12-26: it said `syscall_dispatcher.py`*).
 
 ---
 
@@ -261,12 +299,15 @@ Rules:
 "no gate" silently). Under `EXACTLY_ONCE` an outcome that ends `unknown` is counted as
 `aindy_effect_contract_shortfall_total{guarantee="EXACTLY_ONCE", seam}`: that label promised completion.
 
-The label is stored in `RetryPolicy.execution_guarantee` (default `"AT_LEAST_ONCE"`) and
-serialised into `ExecutionUnit.extra["retry_policy"]["execution_guarantee"]` by
-`_resolve_policy_for_eu()` in `AINDY/core/execution_gate.py`.
+*Corrected 2026-12-26.* The label that engages the syscall gate is
+`SyscallEntry.execution_guarantee` (`register_syscall(execution_guarantee=…)`). Eight runtime
+syscalls declare `EXACTLY_ONCE`; see `SYSCALL_SYSTEM.md` §9. On the tool seam it is the tool's
+own declared label.
 
-The only named constant that currently sets `execution_guarantee="EXACTLY_ONCE"` is
-`AGENT_HIGH_RISK` in `AINDY/core/retry_policy.py`.
+`RetryPolicy.execution_guarantee` is a separate field, which `_resolve_policy_for_eu()`
+serialises into `ExecutionUnit.extra["retry_policy"]`, and **nothing reads it**
+(RETRY-EU-METADATA-1). `AGENT_HIGH_RISK` in `core/retry_policy.py` is the one policy that sets
+it to `EXACTLY_ONCE`, and that has no effect on the gate.
 
 `EXACTLY_ONCE` handlers must return a `dict`. A non-dict return is treated as a hard
 contract violation: the `EffectRecord` is finalized as `"failed"` and
@@ -314,7 +355,9 @@ handler runs exactly once per `action_id` under any contention width.
   `degraded_gate_error` and the call runs without the ledger, on both the syscall and the tool
   path; `AT_MOST_ONCE` refuses instead (DEC-089).
 - **Tool seam:** the same lock, behind `AINDY_TOOL_IDEMPOTENCY_STRICT` (`IDEM-13`, default ON since DEC-148, 60 s wait).
-  That flag is still default **off**; DEC-141 moved the syscall flag only.
+  *Corrected 2026-12-26:* the next line said "that flag is still default **off**", which
+  contradicted the line above. It was written before DEC-148. The base tool gate
+  `AINDY_TOOL_IDEMPOTENCY` is the one still off by default.
 - **What the default costs:** a contending loser waits for the winner instead of running at once,
   and every engaged dispatch issues `pg_try_advisory_lock` + `pg_advisory_unlock` (two statements,
   on a short-lived connection) — pinned in `tests/integration/test_work_budget.py`.
@@ -384,9 +427,9 @@ live sends with no `pending` row left behind and no `degraded*` (soak register r
 The Execution Contract (`EXECUTION_CONTRACT.md`) requires every execution to produce a
 durable `ExecutionUnit` record before work begins. The idempotency gate depends on this:
 
-- The gate reads `eu.extra["retry_policy"]["execution_guarantee"]` from the
-  `ExecutionUnit` row. If no EU exists for the given `execution_unit_id`, the gate
-  defaults to `AT_LEAST_ONCE` (graceful skip, logged as a warning).
+- *Corrected 2026-12-26:* the gate does **not** read the `ExecutionUnit` row (IDEM-10). It
+  needs the caller's `execution_unit_id` only as the **scope** hashed into the `action_id`, and
+  that id must pass `_gate_scope_engaged`. The guarantee comes from the `SyscallEntry`.
 - The `EffectRecord.execution_id` FK references `execution_units.id` with
   `ON DELETE SET NULL`, so EU deletion does not cascade to `EffectRecord` rows.
 
@@ -416,8 +459,10 @@ Interaction rules:
   `execution_guarantee="EXACTLY_ONCE"`. In practice this means EXACTLY_ONCE syscalls
   under `AGENT_HIGH_RISK` are both not retried AND protected against concurrent
   duplicate execution.
-- `backoff_ms=0` in all current policy constants. The idempotency gate does not
-  introduce any delay.
+- *Corrected 2026-12-26:* this said `backoff_ms=0` in all policy constants. Four declare
+  200–500 ms, but no retry loop applies it (RETRY-BACKOFF-1), so retries are still immediate.
+  The idempotency gate itself adds no delay, except that a strict-mode loser waits for the
+  winner.
 
 ---
 
@@ -427,15 +472,18 @@ Interaction rules:
   methods directly are not gated by the `EffectRecord` mechanism unless they go through
   `SyscallDispatcher.dispatch()`.
 - **Memory subsystem** (`memory_nodes`, `memory_links`) — content-addressed write
-  semantics require a separate audit.
+  semantics require a separate audit. *Note 2026-12-26:* the memory **syscalls** are covered.
+  `sys.v1.memory.write` and `sys.v1.memory.link` declare `EXACTLY_ONCE`, and `memory.write`
+  has an undo compensator. Nodus guest memory writes are gated only under
+  `AINDY_MEMORY_IDEMPOTENCY` or a durable re-drive. What is out of scope is direct DAO writes.
 - **MongoDB collections** — unstructured; excluded from the idempotency audit.
 - **Nodus scheduled jobs** (`nodus_scheduled_jobs`) — DB-level uniqueness on job name
   not confirmed; separate audit required.
-- **Race conditions between concurrent HTTP requests** — the unique index on
-  `action_id` enforces structural uniqueness, but the pending-insert → handler →
-  complete sequence is not atomic. A concurrent retry arriving between insert and
-  complete will see a `pending` record and be allowed to proceed. Callers requiring
-  strict at-most-once semantics must implement advisory locking at the application layer.
+- ~~**Race conditions between concurrent HTTP requests**~~ — *corrected 2026-12-26: now
+  covered.* Strict mode (FR-27, default ON since DEC-141, PostgreSQL) holds an advisory lock
+  across `reserve → handler → complete`, so a concurrent duplicate waits and replays. What
+  remains out of scope is listed under strict mode: a lock-wait timeout, a non-PostgreSQL
+  backend, a strict opt-out, and exactly-once across a winner's process crash.
 - **EffectRecord retention policy** — TTL cleanup is implemented but operates on
   finalized rows only. See **Retention and Cleanup** below.
 
@@ -500,7 +548,7 @@ The idempotency contract is verified at three levels:
 
 ### Unit tests (`tests/unit/test_idempotency_gate.py`)
 
-Twelve tests (marked `runtime_only`) cover: gate skipped for AT_LEAST_ONCE; cache hit
+Twelve tests at the time of writing (18 on 2026-12-26), marked `runtime_only`, cover: gate skipped for AT_LEAST_ONCE; cache hit
 short-circuit; handler called on miss; EffectRecord updated to failed on exception; gate
 skipped when no EU id; deterministic action_id; EXACTLY_ONCE non-dict raises
 `SyscallContractViolation`; AT_LEAST_ONCE non-dict returns error envelope; stale-pending
@@ -510,7 +558,7 @@ live DB required.
 
 ### Integration tests (`tests/integration/test_schema_contract.py`)
 
-- `test_alembic_version_runtime_at_head` — asserts `alembic_version_runtime` = `0004`.
+- `test_alembic_version_runtime_at_head` — asserts `alembic_version_runtime` is at head. *(Corrected 2026-12-26: it reads the head dynamically; it does not pin `0004`.)*
 - `test_effect_records_table_exists` — asserts the table is present in the schema.
 - `test_effect_records_action_id_unique_index_exists` — asserts the unique index exists.
 
@@ -541,16 +589,16 @@ without a `SCHEMA_CONTRACT_VERSION` bump in `AINDY/db/schema_contract.py`.
 
 ### Schema version (`AINDY/db/schema_contract.py`)
 
-`SCHEMA_CONTRACT_VERSION = "2026-05-24.1"` — bumped when the
-`ix_effect_records_completed_at_status` partial index was added to `effect_record.py`.
-`scripts/schema_version_baseline.json` regenerated accordingly.
+`SCHEMA_CONTRACT_VERSION` was `"2026-05-24.1"` when the
+`ix_effect_records_completed_at_status` partial index was added to `effect_record.py`. *It is
+`"2026-11-09"` on 2026-12-26.* Read the constant; do not copy it.
 
 ### Live Postgres verification (Phase 1 — 2026-05-24)
 
 Verified against a real Postgres instance (pgvector/pg15, tmpfs):
 
 - Migration chain 0001 → 0002 → 0003 applied cleanly from a blank database.
-- `effect_records` schema matches the ORM model: 11 columns, correct types, FK with
+- `effect_records` schema matches the ORM model: 11 columns at the time (13 on 2026-12-26, after `tenant_id`/`session_id`), correct types, FK with
   `ON DELETE SET NULL`, `gen_random_uuid()` server default, both indexes present.
 - Alembic version table at revision `0003`.
 - Integration tier: 35 passed, 9 skipped.
@@ -561,14 +609,15 @@ Verified against a real Postgres instance (pgvector/pg15, tmpfs):
 
 ## Open Operational Questions
 
-1. **IDEM-6 (deferred)** — Multi-instance deployments during cold start: if two
-   instances call the blank-database bootstrap path simultaneously, both may attempt to
-   `CREATE TABLE` the same tables. `checkfirst=True` in `create_all` mitigates but does
-   not fully eliminate the race. A `pg_try_advisory_lock` around the bootstrap path
-   would close this gap. (tracked in TECH_DEBT.md as IDEM-6)
+*Corrected 2026-12-26:* both questions below were listed as open. Both **closed in June 2026**.
 
-2. **IDEM-7 (deferred)** — Syscall registration is not complete until Phase 8 of
-   startup. Traffic that arrives between DB-ready and syscall-registry-ready may dispatch
-   against an incomplete registry. Health checks must block ingress until registration is
-   complete; current health endpoint does not assert this. (tracked in TECH_DEBT.md as IDEM-7)
+1. ~~**IDEM-6**~~ — CLOSED 2026-06-05. The blank-database bootstrap takes a PostgreSQL session
+   advisory lock and re-inspects after acquiring it, so a second instance cold-starting at the
+   same time waits instead of racing `CREATE TABLE`. See `schema_contract.reconcile_runtime_schema`
+   and `SCHEMA_LIFECYCLE.md`.
 
+2. ~~**IDEM-7**~~ — CLOSED 2026-06-04. `/health/deep` reports
+   `syscall_registry: {status, count, minimum_expected}` against `SYSCALL_REGISTRY_MIN_COUNT`
+   (`health_router._check_syscall_registry_status`). Separately, startup verifies the required
+   syscalls are registered (`_verify_required_syscalls_registered`, fatal in production), and
+   `/ready` stays 503 until startup completes (INV-STARTUP-001).
