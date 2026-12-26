@@ -18230,3 +18230,30 @@ watcher-key tables. The app owns the signal store and the logic.
 The second is small. The first is the right shape only if a non-app consumer needs watcher
 signals.
 
+## REHYDRATION-GUARD-TESTS-1 — flow rehydration's skip guards lost their tests when `test_rehydration_paths.py` was deleted 🟡 P3 (found 2026-12-26, verifying `EXECUTION_INVARIANTS.md`)
+
+**Status: OPEN.**
+
+#685 (2026-09-16) removed `rehydrate_waiting_eus` and deleted `tests/unit/test_rehydration_paths.py`,
+which tested it. `EXECUTION_INVARIANTS.md` kept citing that file for INV-SCHED-001, INV-SCHED-002,
+INV-WAIT-002, INV-EVENT-002 and INV-OWN-001, all marked "covered".
+
+Some of the deleted cases have equivalents for the path that remains,
+`rehydrate_waiting_flow_runs`:
+- `test_flow_rehydration_owns_the_unit.py` checks one entry per parked run.
+- `test_fr31_rehydrated_resume_finds_the_flow.py` checks resume after a restart.
+
+Two guards that the invariants depend on have no test:
+- **Guard 1**, which skips a run that already has a callback registered. This is what makes a
+  second rehydration idempotent (INV-SCHED-002, INV-WAIT-002).
+- The skip for a waiting run whose wait condition can't be derived. Such a run is counted as
+  skipped instead of registered (INV-EVENT-002).
+
+The empty case (no waiting runs → 0) is untested too. A mutation that removed either guard would
+pass CI.
+
+**Fix shape.** Add three cases to `test_flow_rehydration_owns_the_unit.py` on the same fixtures:
+rehydrate twice and assert one entry and a second-call count of 0; park a run with no derivable
+wait condition and assert it is skipped; and the empty case. Mutation-test the first two. Then
+move INV-SCHED-002 and INV-EVENT-002 back to `covered`.
+

@@ -1,6 +1,6 @@
 ---
 title: "Execution Invariants"
-last_verified: "2026-09-16"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -24,6 +24,15 @@ Scope:
 Status:
 
 - Enforcement paths verified 2026-06-03 against live code; individual invariants tagged accordingly
+- **Re-verified 2026-12-26.** Every enforcement-path function and every cited test name still
+  exists, except one file: `tests/unit/test_rehydration_paths.py`. It was deleted in #685
+  (2026-09-16) together with `rehydrate_waiting_eus`, the unit-level rehydration it tested.
+  - The doc cited it as coverage for five invariants. Those citations are now struck through
+    and replaced with the tests that exist.
+  - Two guards in `rehydrate_waiting_flow_runs` have no test since then: skip a run that is
+    already registered, and skip a run with no wait condition. Filed as
+    REHYDRATION-GUARD-TESTS-1.
+  - INV-SCHED-002 and INV-EVENT-002 are marked `partial` in the Test Mapping until it closes.
 - Intended audience: runtime maintainers, reviewers, release owners
 - Companion docs:
   - `ARCHITECTURE.md`
@@ -156,8 +165,10 @@ The scheduler lifecycle must not allow a run or execution unit to appear activel
 **Tests**
 - [x] `tests/unit/test_scheduler_wait_resume.py::test_register_wait_stores_entry`
 - [x] `tests/unit/test_scheduler_wait_resume.py::test_mark_rehydration_complete_replays_buffered_events`
-- [x] `tests/unit/test_rehydration_paths.py::test_valid_event_eu_is_registered`
-- [x] `tests/unit/test_rehydration_paths.py::test_rehydrated_eu_resumes_on_matching_event`
+- [x] `tests/unit/test_flow_rehydration_owns_the_unit.py::test_a_restart_registers_exactly_one_entry_per_parked_run_keyed_by_the_run`
+- [x] `tests/unit/test_flow_rehydration_owns_the_unit.py::test_the_flow_callbacks_unit_transition_survives_its_session`
+- [x] `tests/unit/test_fr31_rehydrated_resume_finds_the_flow.py::test_a_nodus_run_parked_across_a_restart_resumes_on_the_first_wake`
+- ~~`test_rehydration_paths.py::test_valid_event_eu_is_registered`, `::test_rehydrated_eu_resumes_on_matching_event`~~ — *removed 2026-09-16 (#685) with the unit-level path they tested; corrected 2026-12-26.*
 
 ### INV-SCHED-002
 **Status:** `internal-stable`
@@ -188,9 +199,10 @@ Scheduler recovery after restart must not duplicate completed work or silently d
 - `AINDY/kernel/event_bus.py` DB-claim model notes and subscriber flow
 
 **Tests**
-- [x] `tests/unit/test_rehydration_paths.py::test_double_rehydration_is_idempotent`
-- [x] `tests/unit/test_rehydration_paths.py::test_eu_already_in_scheduler_is_skipped`
-- [x] `tests/unit/test_rehydration_paths.py::test_multiple_waiting_eus_all_rehydrated`
+- [x] `tests/unit/test_fr31_rehydrated_resume_finds_the_flow.py::test_a_gate_parked_agent_run_survives_a_restart`
+- [x] `tests/unit/test_fr31_rehydrated_resume_finds_the_flow.py::test_a_flow_this_process_does_not_hold_re_arms_the_wait_instead_of_orphaning_the_run`
+- [ ] Rehydrating twice is idempotent: `rehydrate_waiting_flow_runs` skips a run that already has a callback ("Guard 1"). **Untested since #685** — REHYDRATION-GUARD-TESTS-1.
+- ~~`test_rehydration_paths.py::test_double_rehydration_is_idempotent`, `::test_eu_already_in_scheduler_is_skipped`, `::test_multiple_waiting_eus_all_rehydrated`~~ — *removed 2026-09-16 (#685); corrected 2026-12-26.*
 
 ---
 
@@ -259,7 +271,7 @@ Resume signals must not produce uncontrolled duplicate wakeups for the same resu
 **Tests**
 - [x] `tests/unit/test_scheduler_wait_resume.py::test_pre_rehydration_buffer_overflow_drops_excess`
 - [x] `tests/unit/test_scheduler_wait_resume.py::test_duplicate_register_overwrites_previous_callback`
-- [x] `tests/unit/test_rehydration_paths.py::test_double_rehydration_is_idempotent`
+- [ ] ~~`tests/unit/test_rehydration_paths.py::test_double_rehydration_is_idempotent`~~ — *removed in #685; see INV-SCHED-002 and REHYDRATION-GUARD-TESTS-1 (corrected 2026-12-26).*
 
 ---
 
@@ -283,8 +295,10 @@ A syscall must not be reported as available before its registry and dispatch pre
 - [ ] Startup race windows are bounded and testable.
 
 **Known Exceptions**
-- Current repo debt acknowledges a not-ready syscall window risk during bootstrap.
-- Missing required syscalls may be logged or treated as fatal depending on deployment posture.
+- A not-ready syscall window during bootstrap is a known risk. *Corrected 2026-12-26:* this
+  said "current repo debt acknowledges" it, but no `TECH_DEBT.md` entry tracks it today.
+- Missing required syscalls are fatal only in production: `_verify_required_syscalls_registered`
+  raises `RuntimeError` when `settings.is_prod` and not testing, and otherwise logs a warning.
 
 **Enforcement Path**
 - `AINDY/startup.py::_verify_required_syscalls_registered()`
@@ -316,7 +330,9 @@ Syscall dispatch must preserve capability, tenant, and schema enforcement before
 
 **Known Exceptions**
 - Quota backend failures may fail open in development/test modes.
-- Output schema validation is non-fatal by design in some paths.
+- Output schema validation is non-fatal for **experimental** syscalls only (warn and continue).
+  A `stable` syscall whose output fails its schema returns an error envelope
+  (AUDIT-INVARIANTS-VERIFIED-1; sharpened 2026-12-26).
 
 **Enforcement Path**
 - `AINDY/kernel/syscall_dispatcher.py::_dispatch()`
@@ -364,8 +380,11 @@ Execution state belonging to one tenant must not be observable or mutable by ano
 - `AINDY/kernel/scheduler/waits.py` tenant-carrying wait registration
 
 **Tests**
-- [ ] Add tenant-isolation tests here
+- [x] `tests/unit/test_security_isolation.py::test_extension_runtime_call_with_mismatched_tenant_returns_violation_envelope`
+- [x] `tests/unit/test_syscall_not_ready.py::test_missing_user_id_returns_tenant_violation_envelope`
 - [ ] Add resumed-execution tenant continuity tests here
+- *Note 2026-12-26:* the Test Mapping lists this invariant as `covered`. The two tests above
+  cover the dispatch half. Resumed-execution continuity has no named test.
 
 ### INV-TENANT-002
 **Status:** `internal-stable`
@@ -457,9 +476,8 @@ Recovery logic must surface orphaned or unrecoverable waiting work rather than l
 - `AINDY/platform_layer/health_service.py` runtime condition reporting
 
 **Tests**
-- [x] `tests/unit/test_rehydration_paths.py::test_eu_with_no_wait_condition_is_skipped`
-- [x] `tests/unit/test_rehydration_paths.py::test_event_eu_without_event_name_is_skipped`
-- [x] `tests/unit/test_rehydration_paths.py::test_no_waiting_eus_returns_zero`
+- [ ] A waiting run with no derivable wait condition is skipped and counted, not registered. `rehydrate_waiting_flow_runs` does this, but it is **untested since #685** (REHYDRATION-GUARD-TESTS-1).
+- ~~`test_rehydration_paths.py::test_eu_with_no_wait_condition_is_skipped`, `::test_event_eu_without_event_name_is_skipped`, `::test_no_waiting_eus_returns_zero`~~ — *removed 2026-09-16 (#685) with the unit-level path; corrected 2026-12-26.*
 
 ---
 
@@ -494,7 +512,7 @@ before acting. No recovery path reconciles two stores.
 - `docs/runtime/DURABLE_STATE_OWNERSHIP_CONTRACT.md` §3
 
 **Tests**
-- [x] `tests/unit/test_rehydration_paths.py`
+- [x] `tests/unit/test_flow_rehydration_owns_the_unit.py` (*corrected 2026-12-26:* replaces the deleted `test_rehydration_paths.py`)
 - [x] `tests/unit/test_resume_callbacks_are_reconstructible.py`
 
 ### INV-OWN-002
@@ -643,19 +661,19 @@ Populate this section as invariants are adopted.
 |---|---|---|---|
 | INV-STARTUP-001 | tests/unit/test_platform_only_startup.py | startup/regression | covered |
 | INV-STARTUP-002 | tests/unit/test_startup_readiness.py, tests/unit/test_runtime_public_contract.py | route/health | covered |
-| INV-SCHED-001 | tests/unit/test_scheduler_wait_resume.py, tests/unit/test_rehydration_paths.py | scheduler/regression | covered |
-| INV-SCHED-002 | tests/unit/test_rehydration_paths.py | recovery/regression | covered |
+| INV-SCHED-001 | tests/unit/test_scheduler_wait_resume.py, tests/unit/test_flow_rehydration_owns_the_unit.py, tests/unit/test_fr31_rehydrated_resume_finds_the_flow.py | scheduler/regression | covered |
+| INV-SCHED-002 | tests/unit/test_fr31_rehydrated_resume_finds_the_flow.py | recovery/regression | **partial** — idempotent re-rehydration untested (REHYDRATION-GUARD-TESTS-1) |
 | INV-WAIT-001 | tests/unit/test_scheduler_wait_resume.py | scheduler/matching | covered |
-| INV-WAIT-002 | tests/unit/test_scheduler_wait_resume.py, tests/unit/test_rehydration_paths.py | scheduler/duplication | covered |
+| INV-WAIT-002 | tests/unit/test_scheduler_wait_resume.py | scheduler/duplication | covered |
 | INV-SYSCALL-001 | tests/unit/test_syscall_not_ready.py, tests/unit/test_syscall_contract.py | bootstrap/dispatch | covered |
 | INV-SYSCALL-002 | tests/unit/test_syscall_not_ready.py, tests/unit/test_syscall_contract.py, tests/unit/test_idempotency_gate.py | dispatch/security | covered |
-| INV-TENANT-001 | tests/unit/test_extension_boundary_contract.py, tests/unit/test_security_isolation.py, tests/unit/test_syscall_not_ready.py | isolation/regression | covered |
+| INV-TENANT-001 | tests/unit/test_extension_boundary_contract.py, tests/unit/test_security_isolation.py, tests/unit/test_syscall_not_ready.py | isolation/regression | covered (dispatch); resume continuity untested |
 | INV-TENANT-002 | tests/unit/test_extension_boundary_contract.py, tests/unit/test_security_isolation.py | capability/regression | covered |
 | INV-EVENT-001 | tests/unit/test_deployment_profiles.py | deployment-profile | partial |
-| INV-EVENT-002 | tests/unit/test_rehydration_paths.py | recovery/watchdog | covered |
+| INV-EVENT-002 | — | recovery/watchdog | **partial** — the skip guards are untested since #685 (REHYDRATION-GUARD-TESTS-1) |
 | INV-READY-001 | tests/unit/test_partial_infrastructure_readiness.py, tests/unit/test_startup_readiness.py, tests/unit/test_runtime_degraded_modes.py, tests/unit/test_operability_contracts.py | readiness/integration | covered |
 | INV-READY-002 | tests/unit/test_runtime_degraded_modes.py | degraded-mode/integration | partial |
-| INV-OWN-001 | tests/unit/test_rehydration_paths.py, tests/unit/test_resume_callbacks_are_reconstructible.py | recovery/authority | covered |
+| INV-OWN-001 | tests/unit/test_flow_rehydration_owns_the_unit.py, tests/unit/test_resume_callbacks_are_reconstructible.py | recovery/authority | covered |
 | INV-OWN-002 | tests/unit/test_durable_state_ownership.py, tests/unit/test_resume_callbacks_are_reconstructible.py | transport/reconstruction | covered |
 | INV-OWN-003 | tests/unit/test_durable_state_ownership.py, tests/unit/test_guest_state_declaration.py | guest-store/census | covered |
 
