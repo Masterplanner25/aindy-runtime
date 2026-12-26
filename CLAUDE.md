@@ -247,6 +247,7 @@ A soak assertion must not be stricter than the contract.
 
 ### Open — P2 and below
 
+- **API-CONTRACT-UNENFORCED-1** — P2: the app imports 24 `AINDY.*` modules `PUBLIC_API_CONTRACT.md` does not list; all 38 transitional ones are still used; only the `platform_layer` half is guarded. Classifying them is a DEC.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
