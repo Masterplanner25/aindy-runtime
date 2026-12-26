@@ -18132,3 +18132,24 @@ result afterwards; it does not stop anything.
 **Fix shape.** Have `publish.yml` `workflow_call` the escape suite before `publish-pypi`, as it
 already does for Boot Smoke, or decide that the after-the-fact check is enough and change both docs
 to stop calling it a gate. A new required step adds Docker time to every release.
+
+## SDK-CONTRACT-SYNC-1 — `SDK_CONTRACT.md`'s stable-syscall table is a hand copy of the test's list, and nothing compares them 🟡 P3 (found 2026-12-26, verifying `SDK_CONTRACT.md`)
+
+**Status: OPEN.**
+
+`SDK_CONTRACT.md` says `_STABLE_SYSCALLS` in `tests/unit/test_cross_repo_compatibility.py` is the
+authority and its table is a copy. On 2026-08-13 the test gained `sys.v1.memory.list` and
+`sys.v1.execution.get` because the shipped SDK dispatches both. The table was not updated. For
+four months it left both out, and it said `execution.get` was *not* in the stable set. An
+integrator reading the doc would have thought renaming a syscall the SDK calls was allowed.
+Corrected in the doc on 2026-12-26.
+
+The same pass found the doc describing calls the Python SDK never makes: `/api/version` field paths
+that do not exist, a `username` login field, a `GET /apps/memory/search` route.
+`CROSS_REPO_COMPATIBILITY.md` §"aindy-sdk Dependencies" repeats the old surface list and the
+`>= 1.0, < 2.0` window. It is not yet re-verified.
+
+**Fix shape.** Add a unit test that parses the doc's syscall table and asserts it equals
+`_STABLE_SYSCALLS`, as `test_decision_log_integrity.py` does for the DEC index. Or drop the table
+and point at the test.
+
