@@ -1,6 +1,6 @@
 ---
 title: "Retry Policy"
-last_verified: "2026-09-16"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -12,6 +12,13 @@ owner: "platform-team"
 `AINDY/core/retry_policy.py` is the single source of truth for all retry semantics across
 every execution type in A.I.N.D.Y.
 
+> **Re-verified against source 2026-12-25.** The structure and every constant held. Corrected:
+> file:line citations that had drifted (now function names, which drift less), the agent-step
+> function's name (`agent_execute_step`), the missing seventh failure class (`unknown`,
+> DEC-090), and **ExecutionUnit metadata**, which described a write path no caller takes and a
+> reader that does not exist (`RETRY-EU-METADATA-1`). The dead backoff below is now filed as
+> `RETRY-BACKOFF-1`.
+>
 > **Verified against source 2026-08-13.** The structure below holds. Two things did not, and
 > both are corrected in place: the `RetryPolicy` dataclass has gained a fifth field
 > (`execution_guarantee`), and the **Backoff** section reached a correct conclusion from an
@@ -20,13 +27,16 @@ scattered as hardcoded integers across three files:
 
 | File | Hardcoded value | Replaced by |
 |---|---|---|
-| `runtime/flow_engine/` * | `POLICY["max_retries"] = 3` | `_FLOW_RETRY_POLICY.max_attempts` (`flow_engine/node_executor.py`) |
+| `runtime/flow_engine/` * | `POLICY["max_retries"] = 3` | `resolve_retry_policy(execution_type="flow", node_max_retries=…)` in the RETRY gate |
 | `runtime/nodus_adapter.py` | `1 if risk_level == "high" else MAX_STEP_RETRIES` | `resolve_retry_policy(execution_type="agent", risk_level=...)` |
-| `platform_layer/async_job_service.py` | implicit always-fail | `log.attempt_count < log.max_attempts` (`:1283`) |
+| `platform_layer/async_job_service.py` | implicit always-fail | `log.attempt_count < log.max_attempts` (`_execute_job_inline`) |
 
 \* `flow_engine` is a **package**, not a module — this row said `flow_engine.py`. The retry gate
 lives in `flow_engine/runner_steps.py`; the resolver alias is re-exported from
-`flow_engine/shared.py`.
+`flow_engine/shared.py`. Two leftovers in `node_executor.py` read as live and are not:
+`POLICY["max_retries"] = 3` is still in the dict but nothing reads that key (only
+`blocked_nodes` is read), and `_FLOW_RETRY_POLICY` is computed and re-exported but read by
+nothing.
 
 ---
 
@@ -45,7 +55,8 @@ class RetryPolicy:
 `execution_guarantee` was added after this document was first written and is **load-bearing**:
 `AGENT_HIGH_RISK` declares `EXACTLY_ONCE`, and the same field name appears on `SyscallEntry`
 (`kernel/syscall_registry.py`) and on tool-registry entries (`agents/tool_registry.py`), where
-`syscall_dispatcher.py:470` reads it to decide whether the idempotency gate engages. Three
+`syscall_dispatcher.py` reads the entry's copy (`_entry_guarantee`) to decide whether the
+idempotency gate engages. Three
 namespaces, one vocabulary — see `IDEMPOTENCY_CONTRACT.md` and TECH_DEBT `IDEM-10` / the MEB
 program. The `RetryPolicy` copy is the **EU-level** one, persisted into `ExecutionUnit.extra`.
 
@@ -122,10 +133,10 @@ When `node_configs` is absent (every flow except a per-run override), `_node_cfg
 and `get("max_retries")` returns `None`, so `resolve_retry_policy` returns `FLOW_NODE_DEFAULT`
 (max_attempts=3) — identical to the old hardcoded behavior.
 
-### Agent steps (`runtime/nodus_adapter.py::_execute_agent_step`, ~`:256`)
+### Agent steps (`runtime/nodus_adapter.py::agent_execute_step`)
 
 ```text
-_execute_agent_step(step, ...)
+agent_execute_step(state, context)   # the AGENT_FLOW step node
   → _step_policy = resolve_retry_policy(
         execution_type="agent",
         risk_level=step.get("risk_level", "high"),
@@ -145,19 +156,19 @@ _execute_agent_step(step, ...)
 exponential backoff — see Backoff.
 
 There is a **third** agent retry surface this document predates. The `nodus_vm` backend
-(RTR-1) does not use this loop: `runtime/agent_plan_compiler.py:111` calls
+(RTR-1) does not use this loop: `runtime/agent_plan_compiler.py` calls
 `resolve_retry_policy(execution_type="agent", risk_level=...)` at **compile** time and emits the
 attempt bound directly into generated Nodus source as a `while` condition, with
 `is_retryable_error` registered as a host function by `nodus_worker.py`. Same policy, same
 classifier, resolved one layer earlier. Since `RETRY-CLASSIFY-1` the generated guard is
 `is_retryable_error(__result_N)` — the whole `call_tool` result, not `["error"]` — so a class
 `execute_tool` declared reaches the guest loop and a model-shaped message cannot decide its own
-retry.
+retry. A high-risk step compiles to exactly one `call_tool` with no loop and no classifier.
 
-### Async jobs (`platform_layer/async_job_service.py::_execute_job_inline`, `:1105`)
+### Async jobs (`platform_layer/async_job_service.py::_execute_job_inline`)
 
 ```text
-_execute_job_inline(log_id, task_name, payload)
+_execute_job_inline(db, log_id, task_name, payload)
   attempt_no = log.attempt_count + 1      ← numbered BEFORE anything can fail
   handler = _JOB_REGISTRY.get(task_name)
     None → raise AsyncJobHandlerNotRegistered   ← TERMINAL, never retried
@@ -177,7 +188,10 @@ _execute_job_inline(log_id, task_name, payload)
 `log.max_attempts` is set at submission time (`submit_async_job(max_attempts=1)` default).
 When a caller passes `max_attempts > 1`, retries fire automatically — **after an exponential
 backoff** (`AINDY_RETRY_BACKOFF_BASE_MS`, default 1000, doubling per attempt, capped by
-`AINDY_RETRY_BACKOFF_MAX_MS`, default 30000; the same curve the distributed path always had).
+`AINDY_RETRY_BACKOFF_MAX_MS`, default 30000; `execution_dispatcher._compute_retry_delay`, the same
+curve the distributed path always had). This loop does **not** use the failure classes below:
+"retryable" is any exception except a terminal job error (`_is_terminal_job_error`, e.g. an
+unregistered handler).
 
 > **Corrected 2026-09-13 (`ASYNC-JOB-UNREGISTERED-STORM-1`).** The diagram above used to be
 > wrong in three ways that compounded into a live incident: the increment came AFTER the
@@ -198,7 +212,7 @@ NodusScheduledJob  (DB row, max_retries=1)
   └── _run_scheduled_nodus_job(job_id)        ← runtime/nodus_schedule_service.py:58
         AutomationLog.max_attempts = job.max_retries   ← correct audit trail
 
-        run_nodus_script_via_flow(            ← runtime/nodus_execution_service.py:177
+        run_nodus_script_via_flow(            ← runtime/nodus_execution_service.py
             script          = job.script,
             error_policy    = job.error_policy,
             node_max_retries = job.max_retries,        ← NEW: threads the value in
@@ -229,7 +243,7 @@ NodusScheduledJob  (DB row, max_retries=1)
                     → if 1 < 1 → False  → _fail_execution()
 ```
 
-Verified accurate 2026-08-13 (`nodus_execution_service.py:147-153`), with one hop added
+Verified accurate 2026-08-13 and again 2026-12-25 (`_run_nodus_via_flow_direct`), with one hop added
 above: `run_nodus_script_via_flow` is not a direct call into the runner — it dispatches through
 `sys.v1.nodus.execute` (`syscall_registry.py:_handle_nodus_execute`), which forwards
 `node_max_retries` unchanged.
@@ -240,22 +254,32 @@ shallow-copied flow dict with the per-run `node_configs` key.
 
 ### ExecutionUnit metadata
 
-`require_execution_unit()` in `core/execution_gate.py` resolves and persists
-`retry_policy` into `ExecutionUnit.extra` (JSONB) for every execution:
+*(Rewritten 2026-12-25. The old example — `require_execution_unit(eu_type="job",
+extra={"workflow_type": "nodus_schedule"})` — is a call no code makes, and the old closing line
+invited readers to rely on a value that can be wrong.)*
 
-```text
-require_execution_unit(eu_type="job", extra={"workflow_type": "nodus_schedule", ...})
-  → _resolve_policy_for_eu("job", {"workflow_type": "nodus_schedule", ...})
-       workflow_type.startswith("nodus") → exec_type = "nodus"
-       resolve_retry_policy(execution_type="nodus")
-       → {"max_attempts": 3, "backoff_ms": 300,
-          "exponential_backoff": True, "high_risk_immediate_fail": False,
-          "execution_guarantee": "AT_LEAST_ONCE"}          ← 5 keys, not 4
-  → extra["retry_policy"] = <above dict>
-  → ExecutionUnit.extra = extra   (JSONB persisted)
-```
+`require_execution_unit()` (`core/execution_gate.py`) writes `extra["retry_policy"]` through
+`_resolve_policy_for_eu(eu_type, extra)`: `eu_type` mapped by `_EU_TYPE_TO_EXEC_TYPE` (unknown
+→ `job`), switched to `nodus` when `extra["workflow_type"]` starts with `nodus`, with
+`extra.get("risk_level")` for agents. Five keys: `max_attempts`, `backoff_ms`,
+`exponential_backoff`, `high_risk_immediate_fail`, `execution_guarantee`. An existing EU without
+one is backfilled.
 
-Any code holding the EU can read `eu.extra["retry_policy"]` without importing `RetryPolicy`.
+Who actually gets one: **route EUs** (`execution_pipeline/resources.py`, with
+`workflow_type` = the route name) and `routes/flow_router.py`. `gate_and_dispatch()` has no
+callers. Agent-run EUs are created directly by `ExecutionUnitService.create` in
+`agent_runtime/creation.py` and get no `retry_policy`.
+
+**Treat it as a label, not a contract** (`RETRY-EU-METADATA-1`):
+- **nothing in the runtime reads it** — no code reads `extra["retry_policy"]` back;
+- it never sees a per-node or per-job override: `_resolve_policy_for_eu` passes neither
+  `node_max_retries` nor `job_max_retries`, so it reports the defaults;
+- an `agent` EU with no `risk_level` in `extra` resolves to `AGENT_HIGH_RISK`
+  (`max_attempts=1`, `EXACTLY_ONCE`), the resolver's default for a missing risk;
+- `backoff_ms` is recorded though no loop applies it (Backoff below).
+
+`GET /platform/flows` serves the policy **constants** (`max_attempts`, `backoff_ms`,
+`exponential_backoff`, `execution_guarantee`), not per-EU values.
 
 ---
 
@@ -281,17 +305,18 @@ Every real retry loop is hand-rolled and reads exactly two fields, `max_attempts
 
 | Loop | Reads | Sleeps |
 |---|---|---|
-| `flow_engine/runner_steps.py:266` | `max_attempts` | no |
-| `nodus_adapter.py:262` | `max_attempts`, `high_risk_immediate_fail` | no |
+| `flow_engine/runner_steps.py::_handle_node_status` | `max_attempts` | no |
+| `nodus_adapter.py::agent_execute_step` | `max_attempts`, `high_risk_immediate_fail` | no |
 | `async_job_service.py` `_execute_job_inline` | `log.max_attempts` (from the DB row) | **yes since 2026-09-13** — reschedules after `_compute_retry_delay` (a `Timer` in thread mode, `enqueue_delayed` distributed); an unregistered handler is terminal |
-| `agent_plan_compiler.py:111` | `max_attempts` baked into generated Nodus | no |
+| `agent_plan_compiler.py` | `max_attempts` baked into generated Nodus | no |
 
 **Consequence for anyone changing this.** The old instruction — *"when a caller wants backoff it
 should update the relevant policy constant"* — would change nothing at all. `backoff_ms` and
 `exponential_backoff` are **declared and persisted but never applied**: they ride into
 `ExecutionUnit.extra` as retry *metadata*, so an EU can report a backoff the runtime never
 honours. Introducing real backoff means calling `_sleep_before_retry` from a loop — not editing
-a constant.
+a constant. Filed as **`RETRY-BACKOFF-1`** (2026-12-25), which asks for a decision: apply it in the
+loops that run off the request thread, or zero the declared values.
 
 ---
 
@@ -308,6 +333,7 @@ dispatcher error envelope returns `failure_class` beside `error`, one of:
 | `not_found` | tool, syscall or resource absent | no |
 | `invalid` | caller-side: bad args, schema violation | no |
 | `fatal` | the raising site knows it is terminal (contract violation, host cannot provide the declared isolation) | no |
+| `unknown` | dispatched, outcome unobserved: a retry may **duplicate** the effect (DEC-090, EFFECT-OUTCOME-UNKNOWN-1) | no |
 
 `classify_failure(result_or_error, *, site, attempt) -> FailureRecord` resolves one attempt:
 a class the site declared wins (`classified_by="site"`); otherwise the substring table decides
