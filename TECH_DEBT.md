@@ -17971,3 +17971,29 @@ comment says "keep the two sets in sync". Nothing checks either. Measured agains
 (minus `memory_nodes`), with a test that fails when a model table is missing. App: import that
 list from the installed runtime rather than copying it. That half is an app change, requested
 in the next release's `APP_HANDOFF`.
+
+## SIGNING-TRUST-SOURCE-1 — plugin signing cannot be enabled: nothing can put a key in the trust registry 🟠 P2 (found 2026-12-25, verifying `EXTENSION_PROVENANCE.md`)
+
+**Status: OPEN.** Fails closed, so not a bypass; the gap is a security control that is claimed
+(`SECURITY_POSTURE.md`, AGENT-HARDEN-10 CLOSED) but cannot be switched on.
+
+`extension_signing`'s trust registry is an in-memory dict filled only by
+`register_trusted_key()`. Its only callers are `tests/unit/test_extension_signing.py`. No setting,
+file, CLI command or app code loads a key (the app repo has no reference either). Consequences:
+- every declared signature on a plugin artifact records `signing.status = "unverified"`, "not in
+  the trust registry";
+- `AINDY_REQUIRE_SIGNED_PLUGINS=1` on a production profile refuses **every**
+  `external-third-party` artifact, signed or not;
+- the 2.3.0 handoff told the app to leave it off ("requires signed bundles you do not produce"),
+  which is the only reason nothing broke.
+
+Related, smaller, same module: the inventory summary counts `legacy-restore-unverified` and
+`declared-no-local-bytes` under `derived_count`, so `/health` shows two unverified classes as
+derived; and `declared-no-local-bytes` accepts a third-party Python extension's declared
+integrity without checking it. That class's reachability from a real registration was not
+traced.
+
+**Fix shape.** A trust source an operator controls, read at startup (for example
+`AINDY_TRUSTED_SIGNING_KEYS` = base64 public keys, or a file path), logged by fingerprint, and a
+test that a signed artifact verifies through the real loader with only that setting. Count
+unverified classes separately in the summary.

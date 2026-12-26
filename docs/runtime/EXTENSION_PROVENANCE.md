@@ -1,6 +1,6 @@
 ---
 title: "Extension Provenance"
-last_verified: "2026-05-20"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -8,77 +8,104 @@ owner: "platform-team"
 # Extension Provenance
 
 This document defines the runtime-owned provenance and integrity contract for
-deployable extensions.
+deployable extensions. Source: `AINDY/platform_layer/extension_provenance.py`
+(policy version `2026-05-20`) and `extension_signing.py`.
 
-## What The Runtime Verifies
+> **Verified against source 2026-12-25.** The old text said the runtime "does not implement
+> artifact signing"; it has since 2026-07-06 (AGENT-HARDEN-10, Ed25519). It also listed three
+> verification classes where the code has four. Corrected below. **Signing cannot be enabled on
+> a real deployment:** nothing outside the unit tests can add a key to the trust registry
+> (`SIGNING-TRUST-SOURCE-1`).
 
-The runtime records and exposes:
+## What The Runtime Records
 
-- `extension_id`
-- `version`
-- `source_type`
-- `source_ref`
-- observed `sha256` integrity where the runtime can compute artifact bytes
-- verification status
+Each provenance record (`_finalize_provenance`) carries `owner_class`, `surface`,
+`extension_id`, `version`, `source_type`, `source_ref`, `publisher`, `verification`,
+`trust_policy`, an `integrity` block (`algorithm`, `observed` sha256, `status`:
+`verified` / `derived-local` / `not-applicable`) and a `signing` block.
 
 Verification classes:
 
 - `declared-and-verified`
-  The operator supplied provenance, including a `sha256`, and the runtime
-  matched it against local source bytes or a canonical registration payload.
+  The operator supplied provenance including `integrity.sha256`, and the runtime
+  matched it against local source bytes, the plugin artifact, or the canonical
+  registration payload. A mismatch, a missing `integrity`, or an algorithm other
+  than `sha256` is refused.
 - `runtime-derived`
-  The runtime derived provenance from local trusted source paths and computed
-  the observed `sha256` itself.
+  No declaration; the runtime derived provenance itself (allowed for
+  `runtime-built-in` and `first-party-app`, and for third-party surfaces that do
+  not require it).
+- `declared-no-local-bytes`
+  A Python extension declared provenance but the runtime had no source file to
+  hash, so **the declared integrity is not checked**.
 - `legacy-restore-unverified`
-  A persisted legacy external registration was restored without stored
-  provenance. The runtime can still identify the loaded registration, but it
-  was not admitted through the current provenance gate.
+  A persisted external registration was restored without stored provenance. It is
+  identified but was not admitted through the current gate.
+
+The health summary counts only `declared-and-verified` as verified; it counts
+**every other class, including the two unverified ones, as `derived_count`**.
 
 ## Current Policy
 
-- `runtime-built-in`
-  Provenance may be runtime-derived. Source type is typically
-  `runtime-package`.
-- `first-party-app`
-  Provenance may be runtime-derived. Source type is typically
-  `first-party-source-tree`.
-- `external-third-party`
-  New registrations must declare provenance and integrity for:
-  - dynamic plugin nodes
-  - webhook nodes
-  - webhook subscriptions
-  - dynamic flows
+| Owner class | Trust policy | Typical `source_type` |
+|---|---|---|
+| `runtime-built-in` | `runtime-owned-derived` | `runtime-package` (version = runtime version) |
+| `first-party-app` | `first-party-derived` | `first-party-source-tree` |
+| `external-third-party` | `operator-declared-and-runtime-verified` | `external-source-tree`, `external-plugin-artifact` |
 
-The runtime does not implement artifact signing or a remote trust registry.
-There is no PKI-backed verification in this repo today.
+Other source types: `webhook-integration`, `data-registration`, `operator-manual`.
+
+`external-third-party` registrations **must** declare provenance (or the call raises) on four
+surfaces: `dynamic-plugin-node`, `webhook-node`, `webhook-subscription`, `dynamic-flow`.
+
+## Signing (AGENT-HARDEN-10)
+
+- A plugin artifact's provenance may carry `signature: {algorithm: "ed25519", value, key_id}`,
+  a detached Ed25519 signature over the artifact's sha256 digest. `key_id` is a
+  `sha256:<hex>` fingerprint of the public key.
+- `derive_plugin_artifact_provenance` verifies a declared signature against the in-process
+  trust registry (`extension_signing.register_trusted_key` / `is_trusted`) and records
+  `signing.status`: `verified`, `unverified` (with `error`) or `unsigned`. Only plugin
+  artifacts are checked; Python-module, webhook and flow surfaces always record `unsigned`.
+- **Enforcement is opt-in:** with `AINDY_REQUIRE_SIGNED_PLUGINS=1`, on a production profile,
+  an `external-third-party` artifact that is unsigned, untrusted or badly signed is
+  **refused**. Otherwise the result is recorded and never blocks the load.
+- ★ **The trust registry is empty on every real deployment.** It is an in-memory dict; the only
+  callers of `register_trusted_key` are unit tests. No setting, file or CLI loads a key.
+  So every signature records `unverified` ("not in the trust registry"), and turning on
+  `AINDY_REQUIRE_SIGNED_PLUGINS` on a production profile refuses **every** external plugin
+  artifact (`SIGNING-TRUST-SOURCE-1`).
+
+There is no remote package registry or publisher identity service; `publisher` is a declared
+string, not verified.
 
 ## Operator Surfaces
 
 Extension provenance is visible through:
 
 - `GET /api/version`
-  Runtime summary plus public provenance policy.
-- `GET /health`
-  Live provenance inventory summary.
-- `GET /ready`
-  Provenance inventory inside readiness checks.
+  Runtime summary plus the public provenance policy
+  (`public_contract.extensions.provenance_policy`, `version_router.py`).
+- `GET /health`, `GET /ready`
+  The live inventory summary (`extension_provenance`: counts by owner class and surface,
+  verified / derived / missing, and every entry).
+- the deployment contract (`deployment_contract.py`)
 - runtime registration/list APIs
   Per-extension metadata includes the normalized `provenance` object.
 
 ## Integrity Sources
 
 - trusted Python modules
-  `sha256` of the loaded source file
-- external plugin nodes
-  `sha256` of the plugin source file, verified before admission
+  `sha256` of the loaded source file (none when there is no file: `declared-no-local-bytes`)
+- external plugin artifacts
+  `sha256` of the plugin artifact, verified before admission
 - webhook nodes and webhook subscriptions
-  `sha256` of the canonical registration payload
+  `sha256` of the canonical registration payload (sorted-key compact JSON)
 - dynamic flows
   `sha256` of the canonical flow registration payload
 
 ## What Is Not Claimed
 
-- The runtime does not claim signed artifact verification.
-- The runtime does not claim a remote package registry or publisher identity
-  service.
+- No usable signing on a real deployment until a trust source exists (above).
+- No remote package registry or publisher identity service.
 - Provenance visibility does not imply sandboxing.

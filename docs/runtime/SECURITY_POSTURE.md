@@ -133,7 +133,9 @@ absent from the original text. Each is defensible because it is *tested*, not me
 - **Signed extension bundles.** Ed25519 detached signatures with a trust registry and a
   CycloneDX-lite SBOM (`platform_layer/extension_signing.py`). The production profile can
   refuse unsigned or untrusted bundles; enforcement for external third-party artifacts is
-  gated by `AINDY_REQUIRE_SIGNED_PLUGINS`.
+  gated by `AINDY_REQUIRE_SIGNED_PLUGINS`. **Not usable yet (2026-12-25):** nothing outside
+  the unit tests can add a key to the trust registry, so no signature verifies and enforcement
+  refuses every external artifact (`SIGNING-TRUST-SOURCE-1`).
 - **Brokered secrets.** `platform_layer/secret_broker.py` resolves credentials
   just-in-time under a capability scope, with env/file/Vault/chain backends. Secrets are
   consumed in-tool and never transit the trace-logged syscall envelope.
