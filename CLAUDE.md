@@ -255,6 +255,7 @@ A soak assertion must not be stricter than the contract.
 - **EVENT-COMMIT-SIDE-EFFECT-1** — `emit_system_event(db=<request session>)` commits the handler's pending writes mid-request (confirmed: planner's `perform_external_call`). Census before fixing.
 - **AGENT-ROSTER-VOCAB-1** — `SYSTEM_AGENT_SPECS` is a vocabulary under `db/models/` (predates the rule): editing a system agent costs a schema bump.
 - **MEMORY-FORMULA-DRIFT-1** — recall's returned `formula` omits the `impact_bonus` term the score includes.
+- **NODUS-SCRIPT-STORE-1** — `nodus_script_store` (unversioned) was never folded into `nodus_workflows` as RTR-1 §9 planned; `/platform/nodus` still uses it.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
