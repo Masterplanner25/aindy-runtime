@@ -1,13 +1,26 @@
 ---
 title: "Change Impact Matrix"
-last_verified: "2026-05-31"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
-﻿# Change Impact Matrix
+# Change Impact Matrix
 
 This document classifies changes to `aindy-runtime` by impact level and required review depth.
+
+> **Re-verified 2026-12-26.** The levels and the area guidance still hold, and every related
+> doc it names exists.
+>
+> Added, because the May matrix predates them:
+> - **Rows for the change classes this repo has since made rules for:** schema and migration,
+>   default-flag flips, dependency pins, sandbox runners, the idempotency/effect ledger, and
+>   event vocabularies.
+> - **A section mapping "runtime-owner review" and "explicit signoff" to how changes actually
+>   land.** `main` has **no required reviewers**: the owner's merge is the sign-off, and 12
+>   required checks are the validation.
+>
+> Also removed a stray byte-order mark before the title.
 
 Its purpose is to make change risk explicit before release rather than inferred afterward.
 
@@ -71,6 +84,13 @@ A change that can alter runtime guarantees, security posture, supported profile 
 | Internal-only refactors in runtime-critical modules | `high` | implementation-only in theory, but high blast radius | runtime-owner review | invariant or targeted regression tests |
 | Artifact/build/release pipeline changes | `high` | affects shipped reality vs source confidence | release-aware review | artifact validation |
 | SDK/UI compatibility assumption changes | `high` | cross-repo drift risk | runtime-owner + downstream-aware review | compatibility checks |
+| ORM model / `memory_persistence.py` change (schema) | `high` | every deployment's DB must follow | runtime-owner review | schema contract version bump + `check_schema_version.py` + the two assertions in `test_runtime_schema_contract.py` (CLAUDE.md protocol) — *added 2026-12-26* |
+| New Alembic revision | `high` | a blank DB, a wheel install and a compose stack must all reach head | runtime-owner review | idempotent + blank-DB-guarded (ALEMBIC-FRESH-DB-1); bump `RUNTIME_ALEMBIC_HEAD_REVISION`; Upgrade Path Guard — *added 2026-12-26* |
+| Flipping a flag's default | `critical` | changes behaviour on every deployment that never set it | owner decision recorded as a `DEC-NNN` | soak evidence first (a consumer, a counter), then the flip with a `00-` changelog fragment — *added 2026-12-26* |
+| Dependency pin bump (incl. `nodus-lang`, security fixes) | `medium`–`critical` | a pin is shipped behaviour; nodus is the guest sandbox | release-aware review | read upstream release notes for every pin; nodus at all four sites (NODUS-UPGRADE-1); `pip-audit` — *added 2026-12-26* |
+| Sandbox runner / guest confinement / tool isolation | `critical` | the boundary for code the runtime did not author | runtime-owner + security-aware review | mutation-test: a removed hardening flag must turn both `test_sandbox_runner.py` and an escape test red (`SANDBOX_CONTRACT.md` §8) — *added 2026-12-26* |
+| Idempotency gate / effect ledger | `critical` | exactly-once and replay semantics | runtime-owner review + explicit signoff | `IDEMPOTENCY_CONTRACT.md`; soak harness on live PG; watch every `aindy_effect_gate_outcomes_total` label — *added 2026-12-26* |
+| `SystemEventTypes` or other emitted vocabulary | `medium` | audit, retention and consumers key on it | contract-aware review | regenerate `tests/baselines/system_event_contract.json`; never put a vocabulary under `db/models/` — *added 2026-12-26* |
 
 ---
 
@@ -248,6 +268,27 @@ The runtime should increasingly fail at review time rather than surprising opera
 
 ---
 
+## How Review Depth Maps To This Repo (added 2026-12-26)
+
+The levels above say "runtime-owner review" and "explicit signoff". In practice:
+
+- **`main` has no required reviewers.** Branch protection requires **12 status checks**, with
+  `strict: true` (rebase on a moved `main`) and `enforce_admins` on. Every change lands through
+  a PR the owner merges, and **that merge is the sign-off**.
+- **An agent proposes; the owner decides.** What an agent may change without approval, and what
+  needs explicit human approval (schema, `config.py`, memory persistence, concurrency), is
+  `AGENT_WORKING_RULES.md`. That doc is the operative gate for `high` and `critical` changes
+  made by an agent.
+- **A decision made in conversation is recorded in the PR that acts on it**: a declined option, a
+  chosen shape, or a default flip is a `DEC-NNN` in `DECISION_LOG.md` (DEC-010).
+- **"Minimum validation" is mostly CI:** Runtime Contracts, Integration Tests (PG+Redis, soak
+  included), Boot Smoke, Upgrade Path Guard, the escape suite on release tags, and so on. Read
+  `TRUSTING_A_GREEN_CHECK.md` before treating any one of them as evidence for a `critical`
+  change.
+- **A `critical` change that changes behaviour, API, config, schema, or what a green check
+  means** writes a `changelog.d/` fragment, prefixed `00-` if an operator must read it before
+  upgrading.
+
 ## Relationship To Other Docs
 
 This document should align with:
@@ -259,3 +300,6 @@ This document should align with:
 - `DEGRADED_MODE_MATRIX.md`
 - `PROFILE_SUPPORT_MATRIX.md`
 - `CROSS_REPO_COMPATIBILITY.md`
+- `AGENT_WORKING_RULES.md` — what needs human approval (*added 2026-12-26*)
+- `TRUSTING_A_GREEN_CHECK.md` — before citing CI as validation (*added 2026-12-26*)
+- `DECISION_LOG.md` — where a `critical` choice is recorded (*added 2026-12-26*)
