@@ -1,11 +1,22 @@
 ---
 title: "Invariant To Test Mapping"
-last_verified: "2026-05-31"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
-﻿# Invariant To Test Mapping
+# Invariant To Test Mapping
+
+> **Re-verified 2026-12-26 — status now has one owner.** `EXECUTION_INVARIANTS.md` §Test
+> Mapping is the **authoritative** status per invariant. It is kept current: re-verified
+> 2026-12-26 in #1131, which replaced a deleted test file. This doc's table had frozen at
+> 2026-05-31: it rated invariants `partial` that the other rated `covered`, and it had no rows
+> for INV-OWN-001..003.
+>
+> The table below now carries the authoritative status, plus the **integration-test anchors**
+> this doc adds and the other omits. On disagreement, `EXECUTION_INVARIANTS.md` wins. Every test
+> file cited here exists. The "Highest-Leverage Gaps" now carry a status. Also removed a stray
+> byte-order mark.
 
 This document maps the runtime invariants in `EXECUTION_INVARIANTS.md` to the current test tree in `tests/`.
 
@@ -34,22 +45,29 @@ No clear direct existing test target was identified from the current test tree.
 
 ## Invariant Mapping Table
 
-| Invariant ID | Current Status | Existing Test Targets | Notes |
-|---|---|---|---|
-| `INV-STARTUP-001` | `partial` | `tests/unit/test_platform_only_startup.py`, `tests/unit/test_deployment_profiles.py`, `tests/unit/test_runtime_packaging.py` | Startup behavior is exercised, but invariant-level ordering and dependency-readiness truth still need tighter mapping. |
-| `INV-STARTUP-002` | `covered` | `tests/api/test_version_api.py`, `tests/unit/test_runtime_public_contract.py` | Metadata and version surfaces are already being exercised; liveness-vs-readiness distinction still deserves explicit assertions. |
-| `INV-SCHED-001` | `partial` | `tests/integration/test_system_event_persistence.py`, `tests/integration/test_multi_instance_resume.py` | Resume path and scheduler wake-up are covered, but not all lifecycle failure cases. |
-| `INV-SCHED-002` | `partial` | `tests/integration/test_multi_instance_resume.py` | Duplicate-claim and cross-instance resume behavior are tested; restart/recovery idempotence is still weaker than the invariant demands. |
-| `INV-WAIT-001` | `partial` | `tests/integration/test_system_event_persistence.py`, `tests/integration/test_multi_instance_resume.py` | Event wait matching exists in tests; correlation-model and ambiguity cases need more explicit coverage. |
-| `INV-WAIT-002` | `partial` | `tests/integration/test_multi_instance_resume.py` | Duplicate wakeup resistance is partly covered through cross-instance claim behavior. Buffer-overflow and repeated-delivery cases still look open. |
-| `INV-SYSCALL-001` | `partial` | `tests/api/test_platform_syscall_contract.py`, `tests/unit/test_syscall_contract.py`, `tests/integration/test_execution_contract.py` | Syscall contract is tested, but bootstrap not-ready windows and required-registration timing need sharper coverage. |
-| `INV-SYSCALL-002` | `covered` | `tests/unit/test_syscall_contract.py`, `tests/integration/test_execution_contract.py`, `tests/integration/test_platform_quickstart.py`, `tests/integration/test_idempotency_gate_e2e.py`, `tests/unit/test_idempotency_gate.py` | Dispatcher envelope, contract, auth/scope, and idempotency paths already have real coverage. |
-| `INV-TENANT-001` | `partial` | `tests/integration/test_request_context.py`, `tests/integration/test_multi_instance_resume.py`, `tests/integration/test_platform_quickstart.py` | Tenant continuity and scoped execution are present indirectly; explicit tenant-isolation regression targets still look thin. |
-| `INV-TENANT-002` | `partial` | `tests/integration/test_platform_quickstart.py`, `tests/unit/test_extension_boundary_contract.py`, `tests/unit/test_extension_ownership.py` | Capability behavior is covered in pieces, but not yet as a unified cross-path invariant. |
-| `INV-EVENT-001` | `partial` | `tests/unit/test_event_bus_redis_url.py`, `tests/integration/test_multi_instance_resume.py`, `tests/integration/test_system_event_persistence.py` | Event path exists in tests, but deployment-profile-specific delivery guarantees are not fully pinned down. |
-| `INV-EVENT-002` | `gap` | related: `tests/integration/test_multi_instance_resume.py` | Orphaned-wait surfacing and explicit unrecoverable-state visibility are not clearly defended by the current test tree. |
-| `INV-READY-001` | `partial` | `tests/api/test_version_api.py`, `tests/unit/test_runtime_degraded_modes.py`, `tests/unit/test_deployment_profiles.py`, `tests/unit/test_runtime_schema_contract.py` | Readiness-related behavior exists, but profile-by-profile readiness truth still needs stronger direct tests. |
-| `INV-READY-002` | `partial` | `tests/unit/test_runtime_degraded_modes.py`, `tests/unit/test_deployment_profiles.py` | Degraded classification exists in tests, but safe-vs-unsafe operational meaning is broader in the doc than in the current test tree. |
+| Invariant ID | Status (authoritative: `EXECUTION_INVARIANTS.md`) | Unit targets (from that doc) | Integration / API anchors (this doc) | Open gap |
+|---|---|---|---|---|
+| `INV-STARTUP-001` | `covered` | `test_platform_only_startup.py` | `tests/unit/test_deployment_profiles.py`, `test_runtime_packaging.py` | — |
+| `INV-STARTUP-002` | `covered` | `test_startup_readiness.py`, `test_runtime_public_contract.py` | `tests/api/test_version_api.py` | — |
+| `INV-SCHED-001` | `covered` | `test_scheduler_wait_resume.py`, `test_flow_rehydration_owns_the_unit.py`, `test_fr31_rehydrated_resume_finds_the_flow.py` | `tests/integration/test_system_event_persistence.py`, `test_multi_instance_resume.py` | — |
+| `INV-SCHED-002` | **`partial`** | `test_fr31_rehydrated_resume_finds_the_flow.py` | `tests/integration/test_multi_instance_resume.py` | idempotent re-rehydration untested — REHYDRATION-GUARD-TESTS-1 |
+| `INV-WAIT-001` | `covered` | `test_scheduler_wait_resume.py` | `tests/integration/test_system_event_persistence.py`, `test_multi_instance_resume.py` | — |
+| `INV-WAIT-002` | `covered` | `test_scheduler_wait_resume.py` | `tests/integration/test_multi_instance_resume.py` | — |
+| `INV-SYSCALL-001` | `covered` | `test_syscall_not_ready.py`, `test_syscall_contract.py` | `tests/api/test_platform_syscall_contract.py`, `tests/integration/test_execution_contract.py` | — |
+| `INV-SYSCALL-002` | `covered` | `test_syscall_not_ready.py`, `test_syscall_contract.py`, `test_idempotency_gate.py` | `tests/integration/test_execution_contract.py`, `test_platform_quickstart.py`, `test_idempotency_gate_e2e.py` | — |
+| `INV-TENANT-001` | `covered` (dispatch) | `test_extension_boundary_contract.py`, `test_security_isolation.py`, `test_syscall_not_ready.py` | `tests/integration/test_request_context.py`, `test_platform_quickstart.py` | resumed-execution tenant continuity has no named test |
+| `INV-TENANT-002` | `covered` | `test_extension_boundary_contract.py`, `test_security_isolation.py` | `tests/unit/test_extension_ownership.py`, `tests/integration/test_platform_quickstart.py` | — |
+| `INV-EVENT-001` | **`partial`** | `test_deployment_profiles.py` | `tests/unit/test_event_bus_redis_url.py`, `tests/integration/test_multi_instance_resume.py` | delivery guarantees per profile not pinned |
+| `INV-EVENT-002` | **`partial`** | — | `tests/integration/test_multi_instance_resume.py` (related) | skip guards untested since #685 — REHYDRATION-GUARD-TESTS-1 |
+| `INV-READY-001` | `covered` | `test_partial_infrastructure_readiness.py`, `test_startup_readiness.py`, `test_runtime_degraded_modes.py`, `test_operability_contracts.py` | `tests/api/test_version_api.py`, `tests/unit/test_runtime_schema_contract.py` | — |
+| `INV-READY-002` | **`partial`** | `test_runtime_degraded_modes.py` | `tests/unit/test_deployment_profiles.py` | safe-vs-unsafe degraded scenarios |
+| `INV-OWN-001` | `covered` | `test_flow_rehydration_owns_the_unit.py`, `test_resume_callbacks_are_reconstructible.py` | — | *(row added 2026-12-26)* |
+| `INV-OWN-002` | `covered` | `test_durable_state_ownership.py`, `test_resume_callbacks_are_reconstructible.py` | — | *(row added 2026-12-26)* |
+| `INV-OWN-003` | `covered` | `test_durable_state_ownership.py`, `test_guest_state_declaration.py` | — | *(row added 2026-12-26)* |
+
+Unit targets are under `tests/unit/`. *(2026-05-31 statuses, for history: STARTUP-001, SCHED-001,
+WAIT-001/002, SYSCALL-001, TENANT-001/002 and READY-001 were `partial`, and EVENT-002 was `gap`.
+Tests added since moved them.)*
 
 ---
 
@@ -126,7 +144,12 @@ Best use:
 
 ## Highest-Leverage Gaps
 
-These are the best next mapping-driven test gaps to close.
+These are the best next mapping-driven test gaps to close. *Status 2026-12-26:*
+1. **Closed.** Startup readiness truth.
+2. **Open.** Recovery / orphaned-wait visibility (REHYDRATION-GUARD-TESTS-1).
+3. **Closed.** Syscall not-ready window (`test_syscall_not_ready.py`).
+4. **Partial.** Profile-aware readiness (INV-READY-002, INV-EVENT-001).
+5. **Partial.** Tenant isolation: dispatch is covered; resume continuity is not.
 
 ### 1. Startup Readiness Truth
 Main invariants:
@@ -217,3 +240,4 @@ This document should align with:
 - `RELEASE_GATES.md`
 - `DEGRADED_MODE_MATRIX.md`
 - `PROFILE_SUPPORT_MATRIX.md`
+- **`EXECUTION_INVARIANTS.md` §Test Mapping is authoritative for status** (*added 2026-12-26*)

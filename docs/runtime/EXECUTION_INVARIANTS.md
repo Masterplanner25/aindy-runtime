@@ -657,6 +657,9 @@ Degraded mode must be explicit about what remains safe and what is unavailable.
 
 Populate this section as invariants are adopted.
 
+This table is the **authoritative** status per invariant. `../governance/INVARIANT_TEST_MAPPING.md`
+mirrors it and adds integration/API test anchors and the gap plan. Update both together.
+
 | Invariant ID | Test File(s) | Test Type | Status |
 |---|---|---|---|
 | INV-STARTUP-001 | tests/unit/test_platform_only_startup.py | startup/regression | covered |
