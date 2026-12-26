@@ -18153,3 +18153,24 @@ that do not exist, a `username` login field, a `GET /apps/memory/search` route.
 `_STABLE_SYSCALLS`, as `test_decision_log_integrity.py` does for the DEC index. Or drop the table
 and point at the test.
 
+## EXT-ABI-REMOVAL-1 — the FR-23 deprecated registration functions are 32 minor releases past their removal window, and nothing schedules removal 🟡 P3 (found 2026-12-26, verifying `EXTENSION_ABI.md`)
+
+**Status: OPEN.**
+
+`platform_layer.registry.register_syscall` and `register_agent_tool` were deprecated in v2.12.0
+(#626, FR-23). Each writes to a dict that the dispatcher and `execute_tool` never read.
+`EXTENSION_ABI.md` set removal at "no earlier than two minor releases after 2.11", which is 2.14.
+The runtime is on 2.46. Both still exist, still warn, and still keep their `INPROC_CAP_REGISTER_*`
+capabilities in the audited set. Neither the app nor Claw calls them. No entry, release checklist
+item or handoff owns the removal, so the window just stays open.
+
+Related, found in the same pass: the `agent-tool-registration` and `planner-backend-registration`
+ABI markers are published in `/api/version` (`public_contract.extensions.abi`) beside their
+entrypoints. Neither entrypoint accepts an `abi_version`, so no client can be rejected for a bad
+one. They are labels, not checks. The doc now says so.
+
+**Fix shape.** Remove both functions and their two capabilities in one PR with a `Removed`
+changelog entry, and mention it in the next APP_HANDOFF. For the two markers, either accept and
+validate an `abi_version` at those entrypoints, or note in the policy entry that they are
+version labels only.
+
