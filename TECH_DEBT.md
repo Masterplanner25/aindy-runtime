@@ -18328,3 +18328,37 @@ feature it guards is dead. That is the "a guard that pins a producer nobody cons
 Either way, correct the CI test's docstring. ui-kit's `bootIdentity` is an app-boot helper and
 should not be the runtime SPA's source of this value.
 
+## NODUS-MEMORY-IMMEDIATE-1 — guest memory writes commit immediately; the documented "deferred until the script succeeds" path was never wired 🟡 P3 (found 2026-12-26, verifying `NODUS_DEVELOPER_GUIDE.md`)
+
+**Status: OPEN.**
+
+`NODUS_DEVELOPER_GUIDE.md` §3.2 and CLAUDE.md's architecture summary both said Nodus memory writes
+are *"deferred — collected during script execution and committed after the script finishes
+successfully. A script that fails mid-execution will not persist partial writes."*
+
+What runs instead:
+- The worker registers `remember` as `AINDYMemoryBridge.remember` (`nodus_worker.py`,
+  `register_function("remember", bridge.remember, arity=3)`). That opens its own session and
+  calls `MemoryNodeDAO.save(commit=True)` per call. `record_outcome` writes the same way.
+- `DeferredMemoryBuiltins` and `_remember_factory` exist in `nodus_worker.py`, but
+  `_remember_factory` has **no caller**. It has never been registered since the repo was
+  extracted (0d5d382).
+- So the worker's reported `memory_writes` is always `[]`, and the parent's
+  `_flush_memory_writes` / `_apply_deferred_memory_writes` has nothing to apply from a real
+  worker. The integration tests that cover "adapter deferred persist" drive it directly.
+
+DUR-2c (`DURABLE_EXECUTION_PROGRAM.md`) already calls these *"immediate in-subprocess bridge
+writes"* and dedups them on a continuation re-drive. So the runtime knew; only the developer
+contract did not. **Consequence:** a script that calls `remember` and then fails keeps the node,
+and a non-continued retry of the node writes it again.
+
+**Fix shape — decide which is the contract:**
+- **Deferral (atomic per script):** register `remember` through `_remember_factory`. Have the
+  parent apply `memory_writes` only on a successful reply, keeping DUR-2c's dedup for re-drives.
+  Add a test that drives a real worker, fails after a `remember`, and asserts nothing persisted.
+- **Immediacy:** delete `DeferredMemoryBuiltins`, `_remember_factory` and the parent's
+  dead apply path, and keep the corrected docs.
+
+The guide was corrected on 2026-12-26 to describe what runs. CLAUDE.md's architecture line was
+corrected in the same PR.
+
