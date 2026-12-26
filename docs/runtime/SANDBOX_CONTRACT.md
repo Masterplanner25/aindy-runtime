@@ -1,11 +1,22 @@
 ---
 title: "Sandbox Contract"
-last_verified: "2026-11-30"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Sandbox Contract
+
+> **Re-verified 2026-12-26.** These match the code: the two execution-model classes; the three
+> seams and their floors; invariants 1–16 (enforcement points by function); the runner matrix;
+> the profile requirements; `_TOOL_WORKER_TIMEOUT_S = 120`; and the 17-test escape suite.
+>
+> Corrected inline:
+> - **Line references** that drifted; the function is now named beside each line number.
+> - **The missing launcher** is SANDBOX-LAUNCHER-1. SANDBOX-EVIDENCE-2 covers the argv
+>   `verified: false` half.
+> - **EGRESS-INPROC-1 closed** on 2026-09-16. The bypasses it lists remain by design.
+> - **Invariant 16's release gate** runs after the wheel is published (SANDBOX-GATE-ORDER-1).
 
 ## Purpose and Scope
 
@@ -62,7 +73,7 @@ enforcement point and its own tests; they share the `ExecutionEnvironmentSpec` v
 
 | Seam | What runs | Spawned by | Runner | Floor |
 |---|---|---|---|---|
-| **Plugin host** | Dynamic plugin nodes (`first-party-app`, `external-third-party`) | `node_registry._make_isolated_plugin_node` → `plugin_host.start_plugin_host` | `create_sandbox_runner()` — the **only** execution call sites are `plugin_host.py:346` and `:816` | Per runner (§4) |
+| **Plugin host** | Dynamic plugin nodes (`first-party-app`, `external-third-party`) | `node_registry._make_isolated_plugin_node` → `plugin_host.start_plugin_host` | `create_sandbox_runner()`. The **only** execution call site is `plugin_host.py:838`, in `_start_record`, which both `start_plugin_host` and `restart_plugin_host` use. `:346` (`_runner_metadata`) builds a runner only to read its metadata. *(Corrected 2026-12-26: this cited `:346` and `:816` as the two execution sites.)* | Per runner (§4) |
 | **Guest VM** | `.nd` / `.nodus` scripts | `nodus_worker.py` (fresh subprocess or warm pool) | `NodusRuntime` with derived deny flags | `GUEST_FLOOR` — scoped filesystem, no env, no network, no subprocess |
 | **Tool worker** | A registered tool that declared `isolation=` | `tool_registry.execute_tool` → `tool_worker.py` | One-shot subprocess, stdin/stdout JSON | `TOOL_FLOOR` — **permissive** (inherits the server env unless the tool narrows it; §7.2) |
 
@@ -85,13 +96,13 @@ red if the invariant is broken, per the repo's rule that a job name is not evide
    for that owner class is `supported: False` in the execution-model contract; plugin nodes for
    it are built only through `_make_isolated_plugin_node`, never `_load_plugin_node`.
    *Enforced:* `extension_execution_model.py` (surface `manifest-bootstrap:external-third-party`),
-   `node_registry.py:520`. *Pinned by:* `test_runtime_public_contract.py`,
+   `node_registry.py:521` (`register_external_node`). *Pinned by:* `test_runtime_public_contract.py`,
    `test_plugin_host.py`.
 
 2. **`external-third-party` plugin code is admitted only as a hashed artifact, never as a
    loose source-tree handler.** `admit_plugin_artifact()` derives `integrity_hash`,
    `extension_id`, `version` and `publisher`; a registration without `artifact_path` is refused.
-   *Enforced:* `node_registry.py:520-530`. *Pinned by:* `test_plugin_host.py`.
+   *Enforced:* `node_registry.py:521-530` (`register_external_node`). *Pinned by:* `test_plugin_host.py`.
 
 3. **`first-party-app` plugin nodes are externalized too.** This is stricter than the trust model
    requires — first-party code *may* run kernel-resident — and it is the runtime's choice for
@@ -105,7 +116,8 @@ red if the invariant is broken, per the repo's rule that a job name is not evide
    to a **per-execution scratch root** — never `os.getcwd()`, which nodus would otherwise
    default to and which is `/home/aindy` (holding `alembic/`) in Docker. Passing it explicitly
    also makes `NODUS_ALLOWED_PATHS` inert, so an operator cannot widen the bound out-of-band.
-   *Enforced:* `execution_environment.nodus_runtime_kwargs()`, `nodus_worker.py:439-444`.
+   *Enforced:* `execution_environment.nodus_runtime_kwargs()` (`:438`), and the `NodusRuntime(…)`
+   construction in `nodus_worker.py` (`:845`; *was `:439-444`*).
    *Pinned by:* `test_guest_confinement.py` (`test_worker_vm_is_constructed_with_all_three_denials`,
    `test_subprocess_is_denied_and_writes_no_host_file`, `test_network_is_denied`,
    `test_host_env_is_denied`), `test_guest_environment_binding.py`.
@@ -122,7 +134,10 @@ red if the invariant is broken, per the repo's rule that a job name is not evide
    nodus adapter, which spills to a fresh subprocess because both paths give the same guarantee.
    Here a fallback would run a tool that asked to be confined *unconfined*. A crashed, timed-out
    (`_TOOL_WORKER_TIMEOUT_S = 120`) or unstartable worker is a tool failure, logged at ERROR.
-   *Enforced:* `tool_registry.py:481-490`. *Pinned by:* `test_tool_isolation_enforcement.py`.
+   *Enforced:* `tool_registry.py` — the isolated branch of `execute_tool`, which spawns
+   `python -m AINDY.agents.tool_worker` (`:680`) and has no in-process fallback; switch
+   `AINDY_TOOL_ISOLATION` (`:449`). *(Line refs refreshed 2026-12-26; were `:481-490`.)*
+   *Pinned by:* `test_tool_isolation_enforcement.py`.
 
 7. **Authority is decided in the parent, never in the worker.** `execute_tool` checks token,
    granted tools, capabilities, policy, rate limit, egress and secret scope *before* delegating;
@@ -139,20 +154,20 @@ red if the invariant is broken, per the repo's rule that a job name is not evide
    `register_tool(isolation="…")` with a value outside `ASSURANCE_ORDER` raises; a declaration
    the host cannot satisfy (`isolation="container-grade-sandbox"` on an `insecure-dev` host) is
    refused fail-closed at registration, before first call.
-   *Enforced:* `tool_registry.py:200-212`, `execution_environment.resolve_environment()`.
+   *Enforced:* `register_tool` in `tool_registry.py` (`:242`, *was `:200-212`*), `execution_environment.resolve_environment()`.
    *Pinned by:* `test_tool_isolation_declaration.py`.
 
 9. **A spec whose `min_assurance` exceeds what the host provides is unsatisfiable and the unit
    must not run.** `_host_assurance()` reports the **weakest** class on any resolution failure,
    so an error cannot make a strict requirement pass — failing toward refusal is the only safe
-   direction. *Enforced:* `execution_environment.py:600-607`, `:522-547`. *Pinned by:*
+   direction. *Enforced:* `execution_environment._host_assurance()` (`:614`) and `resolve_environment()` (`:684`); *line refs refreshed 2026-12-26*. *Pinned by:*
    `test_execution_environment_spec.py`.
 
 10. **Under a production-safe profile, an `external-third-party` plugin cannot start on the
     development runner, on `auto`, without a pinned runtime identity, or without an accepted
     trust chain.** `validate_external_third_party_plugin_runtime_policy()` raises for each,
     with an operator-actionable message naming the setting to change.
-    *Enforced:* `deployment_contract.py:762-830`, called from `plugin_host.start_plugin_host`.
+    *Enforced:* `deployment_contract.validate_external_third_party_plugin_runtime_policy()` (`:780`), called from `plugin_host.start_plugin_host`.
     *Pinned by:* `test_deployment_profiles.py`.
 
 11. **Under `hostile-third-party`, only `strong_sandbox_vm` is admitted, and the host is killed
@@ -161,7 +176,7 @@ red if the invariant is broken, per the repo's rule that a job name is not evide
     violation the process is force-terminated and the host marked `contract_violation`.
     `/health/deep` then reports `plugin_sandbox_attestation` as a failure (503).
     *Enforced:* `plugin_host.py::_start_record` (one failure path for every post-launch
-    check: mark with the failure's kind, force-kill, raise), `health_service.py:876-883`.
+    check: mark with the failure's kind, force-kill, raise), and the `plugin_sandbox_attestation` reporting in `health_service.py`.
     *Pinned by:* `test_plugin_host.py` (`…rejects_container_runner_in_hostile_profile`) and
     `test_deployment_profiles.py` for the **pre-spawn** refusal; **the post-launch kill by
     `test_plugin_host_attestation_kill.py`** (2026-09-16, `SANDBOX-EVIDENCE-1` closed) — a
@@ -174,7 +189,7 @@ red if the invariant is broken, per the repo's rule that a job name is not evide
 12. **A container or strong runner will not launch without a configured image, a valid runtime
     identity, and — for strong — a Linux host and a launcher on `PATH`.**
     `_ensure_container_runtime_ready()` / `_ensure_strong_sandbox_ready()` raise `RuntimeError`
-    before building argv. *Enforced:* `sandbox_runner.py:1592-1628`, `:1964-2005`. *Pinned by:*
+    before building argv. *Enforced:* `sandbox_runner.py:1592` (`_ensure_container_runtime_ready`), `:1989` (`_ensure_strong_sandbox_ready`; *was `:1964`*). *Pinned by:*
     `test_sandbox_runner.py`.
 
 ### Evidence
@@ -183,7 +198,7 @@ red if the invariant is broken, per the repo's rule that a job name is not evide
     `sandbox_certification_profile()` returns `tier_status: certified` only when every
     requirement of the tier *for the selected runner* is met (§Assurance Reporting in the trust
     model lists them). A selected-but-unverified runner is `not_certified_for_runner`.
-    *Enforced:* `sandbox_certification.py:187-290`. *Pinned by:*
+    *Enforced:* `sandbox_certification.sandbox_certification_profile()` (`:857`; *was cited as `:187-290`*). *Pinned by:*
     `test_plugin_sandbox_certification.py`.
 
 14. **The assurance ceiling reflects evidence, not the selected runner.** The strong runner's
@@ -207,7 +222,9 @@ red if the invariant is broken, per the repo's rule that a job name is not evide
     `not_run | all_pass | has_failures | has_errors`; an installed wheel has no `tests/` and
     honestly reports `not_run`. *Enforced:* `sandbox_runner.py:699`. *Pinned by:*
     `test_sandbox_verification_posture.py`; the release gate in `RELEASE_CHECKLIST.md` requires
-    `all_pass` and `SANDBOX_ESCAPE_AUDIT.md` records every gate run.
+    `all_pass` and `SANDBOX_ESCAPE_AUDIT.md` records every gate run. *Note 2026-12-26:* the
+    escape suite runs on the release tag, but `publish.yml` does not wait for it. The "gate" is
+    therefore checked **after** the wheel is published (SANDBOX-GATE-ORDER-1).
 
 ---
 
@@ -222,7 +239,7 @@ launch attestation, not silent.
 | Assurance class | `insecure-dev` | `container-grade-sandbox` | `strong-sandbox-tier` |
 | Boundary | OS process | OCI container | VM via `aindy-sandbox-vm` launcher |
 | Host platforms | any | any with a Linux-containers backend | **Linux only** (`C3`) |
-| Child environment | **`DATABASE_URL`, `AINDY_ALLOW_SQLITE`, `ENV`, `TESTING`, `TEST_MODE`** and PATH-class vars pass through (`sandbox_runner.py:1257`) | `PYTHONIOENCODING` (+ `AINDY_ALLOW_PRIVATE_EXTENSION_TARGETS` if set) | `PYTHONIOENCODING` only |
+| Child environment | **`DATABASE_URL`, `AINDY_ALLOW_SQLITE`, `ENV`, `TESTING`, `TEST_MODE`** and PATH-class vars pass through (`sandbox_runner.py:1269`; *was `:1257`*) | `PYTHONIOENCODING` (+ `AINDY_ALLOW_PRIVATE_EXTENSION_TARGETS` if set) | `PYTHONIOENCODING` only |
 | Plugin root | host path, as-is | bind-mounted **read-only** at `/plugin-root` | `--mount-readonly` (launcher flag) |
 | Filesystem | worker-side guard only | `--read-only` rootfs + tmpfs `/tmp` (64m) | `--deny-host-paths`, `--tmpfs` (launcher flags) |
 | Network | worker-side socket guard only | `--network none` | `--network-deny-default` (launcher flag) |
@@ -332,14 +349,21 @@ recorded reason or an open item with a `TECH_DEBT.md` entry.
   kernel boundary needs the container runner at the tool seam.
 - **`strong-sandbox-certified` and `hostile-third-party` are Linux-host-only** (`C3`;
   preparation plan in `../design/C3_NON_LINUX_STRONG_SANDBOX_PLAN.md`), **and unreachable on
-  Linux too until an `aindy-sandbox-vm` launcher exists** (`SANDBOX-EVIDENCE-2`, DEC-143).
+  Linux too until an `aindy-sandbox-vm` launcher exists**. *Corrected 2026-12-26:* that is
+  **`SANDBOX-LAUNCHER-1`** (filed 2026-11-30, deferred by decision until untrusted plugins are
+  planned). `SANDBOX-EVIDENCE-2` (DEC-143) is the separate fact that the argv fields report
+  `requested_in_argv`, never `verified`.
 - **The container and strong runners are unreachable from inside a container.** The distributed
   profiles require `containerized_oci`, but a runtime that is itself the container cannot
   launch one — so no shipped compose satisfies distributed mode's sandbox chain, and
   `AINDY_DEPLOYMENT_PROFILE` offers no escape (`FR-15`, evidence attempt 2026-09-08).
-- **The egress guard is off by default and its own docstring names two bypasses**
-  (`EGRESS-INPROC-1`). Network denial in the container and strong runners is `--network none`
-  at the kernel, which does not depend on it; the guard matters for in-process tools.
+- **The egress guard is off by default** (`AINDY_EGRESS_ENFORCEMENT`). *Corrected 2026-12-26:*
+  `EGRESS-INPROC-1` **closed on 2026-09-16** (#718, DEC-048..051). The egress decision is
+  resolved once in `execute_tool`. It is scoped in-process, and installed process-wide in an
+  isolated tool's worker, which closed the thread bypass there. What remains, by design, is the
+  native-resolver bypass on both branches and the absence of a network namespace. Network
+  denial in the container and strong runners is `--network none` at the kernel, which does not
+  depend on the guard.
 - **`create_sandbox_runner` is reachable from one seam.** The guest VM and the tool worker do
   not use the plugin-host runners; each has its own weaker mechanism (deny flags; a bare
   subprocess). Re-homing the provider so all three seams can ask for a runner is the shared root
@@ -376,7 +400,8 @@ when `sandbox_escape_test_posture()` reports `all_pass` with a recent `last_run`
 
 **Coverage gaps in this table, stated so they are not inferred as covered:** the strong runner's argv is
 asserted by `test_sandbox_runner.py`, but **its launcher (`aindy-sandbox-vm`) does not exist**:
-not in this repo, not published, not on any host we run (checked 2026-11-30). So
+not in this repo, not published, not on any host we run (checked 2026-11-30; still true
+2026-12-26; `SANDBOX-LAUNCHER-1`). So
 `strong-sandbox-certified` and `hostile-third-party` cannot be reached by any deployment today,
 not merely "only at deployment time". The strong runner's launch attestation reports its
 argv-derived fields (mount, writable temp, host paths, network, limits) as `requested_in_argv`
