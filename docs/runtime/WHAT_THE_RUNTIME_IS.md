@@ -1,13 +1,29 @@
 ---
 title: "What aindy-runtime Is"
 api_version: "1.0"
-last_verified: "2026-10-04"
+last_verified: "2026-12-26"
 status: current
 owner: "platform-team"
 ---
 # What aindy-runtime Is
 
 > **The app owns the formulas. The runtime owns the loop.**
+
+> **Re-verified 2026-12-26.** §§1–5 hold.
+> - **Checked and current:** the loop event types; the `ExecutionUnit` statuses and provenance
+>   columns; the native kernel files; the eight `EXACTLY_ONCE` syscalls;
+>   `sandbox_runner_assurance_posture()`.
+>
+> **§6 was out of date even on 2026-10-04.** It still described the defaults as of mid-August.
+> It is corrected inline. Now on by default or closed:
+> - the effect gate (IDEM-11, since 2.5.0) and its strict mode (DEC-141);
+> - the delegation clamp (AUTHORITY-VALUE-1, 2026-08-19);
+> - tool-seam isolation (TOOL-SEAM-ISOLATION-1) and EXEC-ENV-BIND-1;
+> - the HTTP scope gap (HTTP-SCOPE-GAP-1, DEC-046) and EFFECT-PARTIAL-1;
+> - the Nodus warm pool and own-session recall.
+>
+> Also corrected: the §1 source path moved, and the watcher's observe stage depends on the app
+> (WATCHER-FLOW-OWNERSHIP-1).
 
 This document exists because nothing else states the runtime's *category*. The README lists
 components; `RUNTIME_MODULE_MAP.md` tags directories; `PUBLIC_RUNTIME_SURFACES.md` declares
@@ -24,7 +40,8 @@ and §6 states plainly where the claims stop.
 ## 1. The loop this exists to run
 
 The system was built to support a closed loop
-(`aindy-apps-monolith/docs/apps/INFINITY_ALGORITHM_SUPPORT_SYSTEM.md`):
+(`aindy-apps-monolith/docs/infinity/INFINITY_ALGORITHM_SUPPORT_SYSTEM.md`; *path corrected
+2026-12-26, it was `docs/apps/`*):
 
 ```
 observe → score → adjust → execute → observe
@@ -39,7 +56,7 @@ mechanisms**, so anything mounted on the runtime inherits them without writing a
 
 | Loop stage | Runtime primitive |
 |---|---|
-| observe | the **watcher** — `platform_layer/watcher_service.py`, `watcher_contract.py`, `routes/watcher_router.py` |
+| observe | the **watcher** — `platform_layer/watcher_service.py`, `watcher_contract.py`, `routes/watcher_router.py`. *Qualified 2026-12-26:* the runtime owns the route and its auth. The signal store, the ingest flow and the query syscall are registered by the app, so a bare runtime cannot observe (WATCHER-FLOW-OWNERSHIP-1). |
 | recall | `RECALL_USED` (`recall.used`) |
 | score | `SCORE_COMPUTED` (`score.computed`) |
 | adjust | `NEXT_ACTION_CHOSEN` (`next_action.chosen`) |
@@ -96,7 +113,7 @@ row; it is that all six are present in one substrate, which is unusual.
 | **Durable execution** | `FlowRun` checkpointing, WAIT/RESUME as a first-class lifecycle state, `WaitingFlowRun` with timeouts, boot-time rehydration, DLQ, `RetryPolicy`, lease-elected background leadership |
 | **OS-shaped primitives** | a versioned syscall ABI (`sys.v1.<domain>.<action>`) behind one `SyscallDispatcher`, capabilities, tenant isolation, `ResourceManager` quota, a priority-lane scheduler, an event bus |
 | **Agent runtime** | goal → plan → **approval that mints authority** → capability token → execute → verify → **undo**, with a computed capability ceiling on delegation (clamp opt-in — §6) |
-| **Observation** | the watcher — runtime-owned, and the support-system document marks it CRITICAL |
+| **Observation** | the watcher — the route is runtime-owned, and the support-system document marks it CRITICAL. Its store and logic are app-registered (WATCHER-FLOW-OWNERSHIP-1) |
 | **Platform** | operator SPA at `/platform`, REST + SDK, OTel + Prometheus, health and degraded-mode matrix |
 | **A first-party language** | **Nodus** — a language built from scratch, with its own stdlib and a runtime execution adapter, not a DSL-shaped config format |
 
@@ -115,7 +132,9 @@ and durable sessions five months later, with neither holding the other's half.
 **What that licenses and what it does not.** It licenses *the category is real, by construction* —
 nine independent teams each built a piece. It does **not** license *"therefore they will adopt
 ours"*: a serious framework does not wait for a substrate, it grows one, and this runtime still has
-one first-party consumer talking to it over HTTP (`SUBSTRATE-WITNESS-1`). **Category validation and
+one first-party consumer talking to it over HTTP (`SUBSTRATE-WITNESS-1`). *(2026-12-26: two
+consumers now. The app, and Claw on Telegram, which is the SUBSTRATE-WITNESS-1 witness. Both are
+first-party, so the adoption point stands.)* **Category validation and
 adoption are different claims; only the first is evidenced.**
 
 ---
@@ -173,21 +192,32 @@ than overclaiming, and this document holds itself to the same standard.
   granularity**, **at-most-once for effects that pass a ledgered chokepoint**, duplicate
   suppression under concurrent delivery, and at-most-one background leader bounded by a lease TTL.
   It does not offer exactly-once and does not claim to.
-- **The effect ledger is opt-in today.** See `IDEM-11` — the gate is off by default. *Corrected
-  2026-08-17: this said "few syscalls declare their execution guarantee." The per-syscall audit is
-  done and **eight** now declare `EXACTLY_ONCE` (`memory.write`, `memory.link`, `flow.run`,
-  `event.emit`, `flow.execute_intent`, `nodus.execute`, `job.submit`, `agent.undo`), so coverage is
-  no longer the limiter — the flag is.* Duplicate-effect exposure in default configuration is real
-  until it is flipped, and the flip is a soak decision (§6.1), not a build.
+- **The effect ledger is on by default.** *Corrected 2026-12-26:* this said "opt-in today — the
+  gate is off by default". `AINDY_SYSCALL_IDEMPOTENCY` has defaulted on since 2.5.0 (IDEM-11,
+  closed 2026-08-19). Strict mode, where concurrent callers on one key wait on a lock and replay,
+  has been on by default since 2.43.0 (DEC-141). The tool-level strict gate has been on since
+  2.44.0 (DEC-148); the base tool gate `AINDY_TOOL_IDEMPOTENCY` is still off.
+  - **Eight syscalls** declare `EXACTLY_ONCE` (`memory.write`, `memory.link`, `flow.run`,
+    `event.emit`, `flow.execute_intent`, `nodus.execute`, `job.submit`, `agent.undo`); the
+    other sixteen are `AT_LEAST_ONCE`.
+  - **What remains** is the contention edge: a lock wait that times out degrades to
+    at-least-once, and two *runs* are two effects.
 - **The isolation posture is Tier-1.** Trusted, first-party code in-process is a stated design
-  position, not an accident. `GUEST-CONFINE-1` closed 2026-08-15, so the guest VM is now confined;
-  `TOOL-SEAM-ISOLATION-1` and `EXEC-ENV-BIND-1` remain open, which means the isolation provider is
-  bound to the extension boundary and **the tool seam is the one place foreign code still runs
-  in-process with ambient authority.** Do not read "OS-shaped" as "safe for untrusted code."
-- **The capability ceiling on delegation is opt-in.** `AUTHORITY-VALUE-1` — `child_context()` can
-  widen a capability set, and the clamp that prevents it ships behind
-  `AINDY_CHILD_CONTEXT_CLAMP`, **default off**. A widening is logged at WARNING either way, so the
-  exposure is countable. §4 lists the ceiling as inherited; this is the qualifier on that row.
+  position, not an accident. `GUEST-CONFINE-1` closed 2026-08-15, so the guest VM is confined.
+  *Corrected 2026-12-26:* this said `TOOL-SEAM-ISOLATION-1` and `EXEC-ENV-BIND-1` "remain open".
+  Both are closed (2026-08-19; 2026-09-13, #639).
+  - **What is true now:** a tool that *declares* `isolation=` runs out of process, with no
+    fallback. An **undeclared** tool still runs in-process by design, so in-process tools remain
+    the place foreign code can hold ambient authority. Filesystem scope is enforced in Python,
+    not by the kernel (FS-SCOPE-1).
+  - **The strong sandbox tier is unreachable everywhere:** no `aindy-sandbox-vm` launcher
+    exists (SANDBOX-LAUNCHER-1).
+
+  Do not read "OS-shaped" as "safe for untrusted code."
+- **The capability ceiling on delegation is on by default.** *Corrected 2026-12-26:* this said
+  the `child_context()` clamp ships "default off". `AUTHORITY-VALUE-1` closed on 2026-08-19 with
+  the clamp **on by default**; `AINDY_CHILD_CONTEXT_CLAMP=0` restores widening. A widening is
+  still logged at WARNING.
 - **"Multi-tenant" would be an overclaim; "caller-isolated" is accurate.** Isolation is enforced
   by requiring an authenticated caller at the dispatcher and scoping memory paths to it; two
   tables carry `tenant_id` and both document `tenant_id == user_id`, a single-user-per-tenant
@@ -197,15 +227,16 @@ than overclaiming, and this document holds itself to the same standard.
 - **The effect model is thinner than the authority model.** The runtime answers *who is allowed to
   do this* with cryptographic and transactional rigour, and answers *what exactly was done, to
   what version of what, and how much of it succeeded* with a two-state envelope. Open:
-  `EFFECT-PARTIAL-1` (no partial-success state), `EFFECT-PRECONDITION-1` (an effect cannot declare
+  ~~`EFFECT-PARTIAL-1` (no partial-success state)~~ — *closed 2026-09-03 (#569): the envelope now
+  has `partial` and `unknown`, and `flow.run` emits `partial`*; `EFFECT-PRECONDITION-1` (an effect cannot declare
   the version of the world it expects), `FS-SCOPE-1` (the capability vocabulary is verb-shaped and
   cannot name a resource; closed 2026-10-04: a declared filesystem scope is enforced on both
   seams, in Python rather than by the kernel). This is the runtime's weakest axis and it was found by holding it
   against an external system rather than by internal audit.
-- **Capability enforcement does not reach every surface, but the gap is much smaller than it
-  was.** `HTTP-SCOPE-GAP-1`: a census on a booted app counts **91 scope-gated / 12 admin / 21
-  public / 2 identity-only of 126 routes**. The remainder is a design question — `execution.read`
-  conflates scope with data ownership, and a scope cannot answer *"may I read someone else's"*.
+- **Capability enforcement and route scopes.** *Corrected 2026-12-26:* `HTTP-SCOPE-GAP-1`
+  closed 2026-09-17 under DEC-046 (#723). An HTTP scope gates the **verb**, and row ownership
+  answers *"may I read someone else's"*. The 126-route census quoted here predates that; the
+  runtime serves 136 routes (`AINDY/route_inventory.json`).
 - **Intra-execution parallelism is a declared fan-out only.** `FLOW-PARALLEL-1` (closed
   2026-10-04): a `FanOutEdgeGroup`'s branches run concurrently by default, bounded process-wide;
   everything else advances one node at a time.
@@ -223,12 +254,20 @@ not perform.
 **These are not the same kind of "not yet," and collapsing them makes the runtime read as less
 finished than it is.**
 
-A large share of what §6 lists is **built, tested, and shipped behind a default-off flag** — the
-at-most-once effect gate (`AINDY_SYSCALL_IDEMPOTENCY`, with eight syscalls now declaring their
-guarantee), durable crash continuation (`AINDY_DURABLE_CONTINUATION`), delegation-scoped private
-memory (`AINDY_DELEGATION_PRIVATE_MEMORY`), the delegation capability clamp
-(`AINDY_CHILD_CONTEXT_CLAMP`), async heavy execution (`AINDY_ASYNC_HEAVY_EXECUTION`), the Nodus
-warm pool, own-session memory recall. **None of those is waiting on engineering.** They are
+A share of what §6 lists is **built, tested, and shipped behind a default-off flag**:
+- durable crash continuation (`AINDY_DURABLE_CONTINUATION`);
+- delegation-scoped private memory (`AINDY_DELEGATION_PRIVATE_MEMORY`);
+- async heavy execution (`AINDY_ASYNC_HEAVY_EXECUTION`).
+
+*Corrected 2026-12-26:* this list also named four that have since been **flipped on by
+default**, each after its soak:
+- the effect gate `AINDY_SYSCALL_IDEMPOTENCY`, plus strict mode (DEC-141);
+- the delegation clamp `AINDY_CHILD_CONTEXT_CLAMP`;
+- the Nodus warm pool `AINDY_NODUS_WARM_POOL`;
+- own-session memory recall (DEC-106).
+
+That the soak-gated category drained exactly as this section predicted is the evidence for
+it. **None of the remaining three is waiting on engineering.** They are
 waiting on production soak, and the runtime currently has one maintainer and one consuming
 application, so soak time is the scarce input — not design, not build effort, and not a missing
 capability. An operator willing to run that soak on their own deployment can turn any of them on
@@ -243,7 +282,8 @@ is where it is because no one has needed a lower one, not because a lower one is
 **The honest boundary between the two categories:** `TOOL-SEAM-ISOLATION-1`, `FS-SCOPE-1`,
 `EFFECT-PARTIAL-1`, `EFFECT-PRECONDITION-1` and `FLOW-PARALLEL-1` were filed as genuine capability
 gaps — something to design and build — and all but `EFFECT-PRECONDITION-1` are now closed (as of
-2026-10-04). Everything in the paragraphs above is a deployment decision someone else is equally
+2026-10-04; still true 2026-12-26). The capability gap that matters most for untrusted code is
+`SANDBOX-LAUNCHER-1` (no strong-tier launcher), deferred until untrusted plugins exist. Everything in the paragraphs above is a deployment decision someone else is equally
 able to make. `PERF-BASELINE-1` sat between them: the flag backlog was blocked on evidence no
 instrument could produce. It is closed: work budgets per effect and per agent step run on every PR,
 and an on-demand latency floor (`test_latency_floor.py`) covers time.
