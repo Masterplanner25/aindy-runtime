@@ -1,12 +1,23 @@
 ---
 title: "Durable State Ownership Contract"
 api_version: "1.0"
-last_verified: "2026-09-16"
+last_verified: "2026-12-26"
 status: current
 owner: "platform-team"
 ---
 
 # Durable state ownership contract
+
+> **Re-verified 2026-12-26.** The rule in §1 and the store table in §2 still hold. Four
+> things changed after this was written and are corrected inline:
+> - Agent crash continuation now replays recorded steps, not whole segments
+>   (RECOVERY-GRANULARITY-1, closed 2026-09-17).
+> - The lease fence was built (LEASE-FENCE-1).
+> - Resumed guests can read saved state through `prior_state` (DEC-135).
+> - Waits can resume at their own deadline (DEC-136).
+>
+> Line numbers are refreshed. INV-OWN-003's pin, `tests/unit/test_durable_state_ownership.py`,
+> still exists.
 
 **`ORCHESTRATOR-SPLIT-1` (b).** This document states, for every place durable *work* state
 lives, **which store is authoritative for what, who writes it, who recovers it, on what
@@ -64,9 +75,9 @@ may be consulted, it is never a precondition, and its absence changes nothing.
 |---|---|
 | **Status machine** | `pending → executing → waiting → completed / failed` (`FlowRun.status`); no `waiting → completed` edge (DEC-021) |
 | **Writers** | `PersistentFlowRunner` on the runner's session, one commit per node; `route_event` writes `state["event"]` **before** the wake (`WAIT-PAYLOAD-PATH-1`) |
-| **CAS** | `_claim_waiting_run` (`runner_steps.py:29`) — the only way a `waiting` row becomes `executing` |
+| **CAS** | `_claim_waiting_run` (`runtime/flow_engine/runner_steps.py:29`) — the only way a `waiting` row becomes `executing` |
 | **Boot** | Phase 14 `rehydrate_waiting_flow_runs` re-registers every `waiting` row's callback (store 2c is derived from here); `graph_signature` mismatch → quarantine, never resume (`FLOW-GRAPH-SIGNATURE-1`) |
-| **Periodic** | `recover_stuck_flow_runs` (5 min), `expire_timed_out_wait_flows` (60 s) — both go through the CAS |
+| **Periodic** | `recover_stuck_flow_runs` (5 min), `expire_timed_out_wait_flows` (60 s) — both go through the CAS. *Added 2026-12-26:* `resume_deadline_waits` (15 s, DEC-136) resumes a run parked by `await_event_for` once its own `wait_deadline` passes; the deadline lives on the row, so no new store is involved |
 | **Crash mid-node** | `DUR-4`: the `FlowHistory` fold resumes forward from the last committed node; **never re-executes code**, which is why kernel replay was declined (DEC-019) |
 | **Cross-instance** | a resume crosses the queue as `run_id` + `eu_type` and is rebuilt from the row (`resume_reconstruction`); the fixed `SESSION-COMMIT-1` instance is the one that used to move only the unit |
 
@@ -74,10 +85,10 @@ may be consulted, it is never a precondition, and its absence changes nothing.
 
 | | |
 |---|---|
-| **Status machine** | `pending_approval → approved → executing → waiting → completed / failed`; `approve_run` is the only CAS (`pending_approval → approved`) and the path **bypasses the dispatcher** — no effect-gate idempotency on approve |
-| **Writers** | `execute_run` (own session; `executing` at `execution.py:178`); the nodus adapter writes `agent_steps` per step after its retry loop |
-| **Boot** | `rehydrate_waiting_agent_runs` (waits); then `continue_crashed_agent_runs` (`AINDY_DURABLE_CONTINUATION`, default off) re-drives an `executing` row from its last *fully completed segment* — a partially executed segment restarts from step one (`RECOVERY-GRANULARITY-1`; safe because 1d dedups the mediated effects, costly because the LLM calls are re-issued) |
-| **Periodic** | `_recover_orphaned_approved_runs` (5 min, `approved` older than 10 min) re-dispatches `execute_run`, whose entry guard is a read-then-set that assumes **one leader** — `LEASE_FENCE_DESIGN.md` §2 |
+| **Status machine** | `pending_approval → approved → executing → waiting → completed / failed`. That is the main path only: `AgentRunStatus` (`kernel/condition_codes.py`) also has `cancelled`, `verify_failed`, `delegated` and `awaiting_delegation`, and `reject_run` writes a `rejected` value the enum lacks (AGENT-STATUS-CENSUS-1). `approve_run` is the only CAS (`pending_approval → approved`) and the path **bypasses the dispatcher** — no effect-gate idempotency on approve |
+| **Writers** | `execute_run` (own session; `executing` at `agents/agent_runtime/execution.py:206`). *Corrected 2026-12-26:* the worker's `call_tool` seam (`runtime/nodus_worker.py`) writes each step's `agent_steps` row as soon as the tool returns, on its own committed session, keyed on the plan's step index (RECOVERY-GRANULARITY-1, DEC-063..066). The doc said the adapter wrote them after its retry loop |
+| **Boot** | `rehydrate_waiting_agent_runs` (waits); then `continue_crashed_agent_runs` (`AINDY_DURABLE_CONTINUATION`, default off) re-drives an `executing` row. *Corrected 2026-12-26:* the old text said a partially executed segment restarts from step one and re-issues its LLM calls. Since RECOVERY-GRANULARITY-1 closed (#722), the crashed segment's script still re-runs, but each step with a recorded `success` row is **replayed**: its result returns with `replayed: True`, and no tool, LLM call or effect runs. Only the step that was in flight, and any step after it, executes again, and 1d still dedups their mediated effects. (`core/agent_continuation.py`'s module docstring still describes the old segment granularity; the function-level comments are current.) |
+| **Periodic** | `_recover_orphaned_approved_runs` (5 min, `approved` older than 10 min) re-dispatches `execute_run`. Its entry guard is a read-then-set that assumes **one leader**, so the job is **lease-fenced**: it calls `assert_lease_fence` inside its own transaction and refuses the write if leadership moved (LEASE-FENCE-1; `LEASE_FENCE_DESIGN.md`) |
 | **Resume** | `agent_execution` resolves for resume only, never into the public `FLOW_REGISTRY` (DEC-020) |
 
 ### 3c. Async-job work — `job_logs`
@@ -104,7 +115,7 @@ established elsewhere and collected here because together they are the contract:
 1. **The runtime never reads store 4.** Zero references to `WorkflowStore`, `get_run`,
    `claim_run` or the store's records under `AINDY/` (`WORKFLOW_STORE_DECLARATION_PROPOSAL.md`
    §"write-only"). Guest scripts create records because the runtime appends `run_workflow(…)`
-   to compiled flow-graph source (`nodus_execution_service.py:566`, `:1238`); the host resumes
+   to compiled flow-graph source (`runtime/nodus_execution_service.py:600`, `:1379`); the host resumes
    the *flow* through 3a and never asks the guest what it recorded.
 2. **The guest's only autonomous actor cannot resume.** nodus's auto-sweep thread calls
    `expire_wait_timeouts()` without `release_schedules=True` — it can dead-letter a waiting
@@ -113,7 +124,10 @@ established elsewhere and collected here because together they are the contract:
    `NODUS_WORKFLOW_AUTOSWEEP=0`, so even that thread is absent.
 3. **Each execution is a fresh guest.** A resumed flow node re-runs its script in a new VM
    (`DEC-012`: a resumed script is *not* seeded with its prior output state), which creates a
-   *new* store-4 record rather than claiming the old one.
+   *new* store-4 record rather than claiming the old one. *Narrowed 2026-12-26:* since DEC-135
+   a resumed guest can read what its node saved before parking, through `prior_state(key)`.
+   Those keys are carried on the flow run's own state (`nodus_prior_state`, store 1a), not
+   read from store 4, so this fact still holds.
 
 So after a crash there is no second layer *acting*: the host re-drives from 3a, the guest
 writes a new record, and the old record sits in store 4 as an orphan (`running`, `claim:
@@ -156,9 +170,9 @@ disagreement is confined to a store nothing reads.
 | **Worker process crash** (distributed) | `requeue_stale_jobs` after the visibility timeout; 1a/1b rows resume from the row | store 3/4 orphans (advisory) |
 | **Worker process crash** (thread mode) | `recover_orphaned_thread_jobs` at *next boot only* | a job orphaned mid-run stays `running` until that boot |
 | **Redis loss** | queue falls back to in-memory (`QUEUE-DURABILITY-CLASS-1`; `AINDY_REQUIRE_REDIS` makes it raise instead); the event bus opens its circuit and `/health/deep` reports it | messages in Redis at the moment of loss — the rows they named are still the authority and the periodic jobs re-find them |
-| **Postgres loss** | nothing — every authority is here; the runtime degrades `UNSAFE_DEGRADED` and stops claiming work | — |
+| **Postgres loss** | nothing — every authority is here. No work is claimed, because every claim is a Postgres write. *Corrected 2026-12-26:* the doc said the runtime "degrades `UNSAFE_DEGRADED`". No runtime condition is raised for a lost database. That classification is set for a queue fallback in distributed mode, a missing worker heartbeat, a required event bus, and a failed registry restore | — |
 | **Guest subprocess crash** | the flow node fails → 3a's retry policy | the guest's own store-4 record (orphan, advisory) |
-| **Leadership split** (two leaders) | expiry, then the fence when built (`LEASE_FENCE_DESIGN.md`) | the window in §2 of that design |
+| **Leadership split** (two leaders) | lease expiry, then the fence. *Corrected 2026-12-26:* the fence is built (LEASE-FENCE-1, Alembic `0019`). `recover_orphaned_approved_runs` and `deferred_async_job_retry` call `assert_lease_fence` in their own transaction | leader-only jobs that are not fenced still have the window in §2 of `LEASE_FENCE_DESIGN.md` |
 
 ---
 
