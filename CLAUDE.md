@@ -262,6 +262,7 @@ A soak assertion must not be stricter than the contract.
 - **MEMORY-INGEST-UNREACHABLE-1** — P3: the symbolic memory-ingest queue starts on boot and shows on health, but its only producer (`ingest_paths`) has no caller.
 - **WATCHER-FLOW-OWNERSHIP-1** — P3: runtime-owned `/watcher/signals` runs an app-registered flow/syscall; a bare runtime answers 500 to the SDK's watcher client.
 - **REHYDRATION-GUARD-TESTS-1** — P3: #685 deleted `test_rehydration_paths.py`; flow rehydration's already-registered and no-wait-condition skips are untested.
+- **SYSCALL-REF-SYNC-1** — P3: `SYSCALL_REFERENCE.md` claims registry-generated values; nothing checks it, and its payload tables drifted (`memory.write` `significance` is ignored).
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
