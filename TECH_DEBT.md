@@ -18082,3 +18082,17 @@ month before that rule was written, and never moved.
 **Fix shape.** Move `SYSTEM_AGENT_SPECS` / `SYSTEM_AGENTS` to a module outside `db/models/` (as
 `AINDY/agents/agent_event_types.py` did), keep a re-export from `db/models/agent.py` for
 importers, and do the one schema bump that move costs.
+
+## MEMORY-FORMULA-DRIFT-1 — recall's self-reported `formula` omits a term the score includes 🟡 P3 (found 2026-12-25, verifying `MEMORY_BRIDGE_CONTRACT.md`)
+
+**Status: OPEN.**
+
+`MemoryNodeDAO.recall` (`db/dao/memory_node_dao.py`) adds `impact_bonus = min(1, impact_score / 5) * 0.15`
+inside the weighted sum, before the `adaptive_weight` multiplier. The recall responses
+(`/apps/memory/recall`, `/recall/v3`, the `flow_definitions_memory` nodes) return a `formula`
+object listing only the five weights (0.40 / 0.15 / 0.15 / 0.20 / 0.10). A consumer reading
+`formula` to explain or reproduce a ranking gets the wrong answer for any node with an
+`impact_score`. The method's own docstring (near line 702) also states the old five-term formula.
+
+**Fix shape.** Add `impact_bonus` (and its cap) to the returned `formula` and the docstring. One
+`formula` dict shared by the route and the flow node, so they cannot differ.
