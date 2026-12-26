@@ -9,6 +9,25 @@ import pytest
 pytestmark = pytest.mark.runtime_only
 
 
+@pytest.fixture(autouse=True)
+def _no_real_kernel_evidence_for_fake_pid(monkeypatch):
+    """The fake host process reports a made-up PID (4242). On a Linux host the post-launch
+    verifier then reads the REAL ``/proc/4242``: when an unrelated process happens to hold that
+    PID it is "kernel observable", has no seccomp and shares our namespaces, so all three guard
+    fields read False and the verification fails. That made these tests depend on the CI
+    runner's process table (a docs-only PR failed Runtime Contracts on 2026-12-26). Report
+    "not observable", which is what a non-Linux host already sees, so the worker's
+    self-report is the verification method, as the fake intends.
+    """
+    import AINDY.platform_layer.plugin_host as plugin_host
+
+    monkeypatch.setattr(
+        plugin_host,
+        "read_all_kernel_evidence",
+        lambda pid, runtime_pid: {"kernel_observable": False, "pid": pid},
+    )
+
+
 @pytest.fixture
 def clean_plugin_hosts():
     from AINDY.platform_layer.plugin_host import reset_plugin_hosts
