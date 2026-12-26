@@ -17812,7 +17812,22 @@ with zero errors. Add the check only after the count is zero, so it is not born 
 
 ## FR-72 — with the OpenAI circuit open, the embedding sweep kept calling every minute, and each refusal was two audit events 🟠 P2 (app-filed 2026-12-25, runtime 2.45.1)
 
-**Status: OPEN — released in 2.46.0 (DEC-151); app and Claw on 2.46.0 since 2026-12-25.** Closes when the app reports its hour counts from the server.
+**Status: CLOSED (2026-12-25).** Released in 2.46.0 (DEC-151); the app deployed it 2026-12-25 22:53Z (app #734) and
+reported one hour with the OpenAI circuit still open, 22:55–23:55Z (app #735):
+
+| Event | One hour on 2.45.1 | One hour on 2.46.0 |
+|---|---|---|
+| `external.call.started` | 1,478 | 116 |
+| `external.call.rejected` (operational) | — | 79 |
+| `external.call.failed` (audit) | 1,478, all circuit refusals | 33, all the real no-credits `429` |
+| `error.external_call` (audit) | 1,475 | 25 |
+
+Audit rows ~2,950/h → 58/h, inside the handoff's estimate; failures now name the real cause. **What remains:** the
+rows written before the deploy (audit, never pruned; deleting them is the owner's call, query in the handoff); 347
+nodes wait on embeddings until the credits return. **Why `error.external_call` is 8 short of `external.call.failed`:**
+inside a request pipeline the error event is queued on the handler's session and DEC-062 rolls it back when the handler
+raises, while `external.call.failed` is committed directly. By design for the error event; the direct commit is the
+odd one out (`EVENT-COMMIT-SIDE-EFFECT-1`).
 
 **What the app saw.** Its OpenAI account ran out of credits on 2026-12-25 10:38Z (credits expected about 2027-01-07)
 and the breaker opened. In one hour: 1,478 `external.call.started`, 1,478 `external.call.failed`, 1,475
@@ -18031,3 +18046,23 @@ syscall added in a hurry is promised to every consumer, and the index called the
 **Fix shape.** Make `stable` a required keyword with no default (each existing registration
 states its value, which is the audit), or default it to `False` with a test that pins the
 current stable set, so a promotion shows up in review.
+
+## EVENT-COMMIT-SIDE-EFFECT-1 — `emit_system_event` handed a request's session commits the handler's pending writes mid-request 🟡 P3 (found 2026-12-25, explaining FR-72's counts)
+
+**Status: OPEN.** Scope not yet measured.
+
+`emit_system_event` → `_persist_system_event(commit=True)` calls `db.commit()` on whatever session it is given. Inside a
+request pipeline that is the handler's session, so the event commits every write the handler has pending, at that
+point, as a side effect. That is the behaviour DEC-062 removed for `execution.failed` ("landing the handler's pending
+writes … as a side effect"), and the reason `queue_system_event` exists (DEC-060). One confirmed instance:
+`perform_external_call(db=db)` from `agent_runtime/planning.py`, reached from the agent-run create route, emits
+`external.call.started` (and `.failed` / `.rejected`) on the request session, so it commits before and after the
+planner's LLM call, and a later raise cannot roll those writes back.
+
+Seen in production as a count mismatch: on the app's server the queued `error.external_call` was rolled back with
+failing requests (by design) while the directly committed `external.call.failed` stayed, 25 vs 33 in FR-72's hour.
+
+**Next step.** Census every `emit_system_event(db=…)` call that can run inside a pipeline with the handler's session
+(AST walk, as the other censuses here do), then either route them through `queue_system_event` or give
+`emit_system_event` the pipeline check `queue_system_event` has. Mind RT-MEMTXN-LEAK-1: do not hold the request
+transaction across the external call instead.
