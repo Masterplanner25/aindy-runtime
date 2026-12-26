@@ -1,6 +1,6 @@
 ---
 title: "OS Isolation Layer"
-last_verified: "2026-09-16"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -31,6 +31,16 @@ The OS Isolation Layer provides tenant isolation, resource quota enforcement, an
 >
 > The last three are the ones that cost real time: each fails *silently* into a plausible
 > default rather than erroring.
+>
+> **Re-verified 2026-12-26.** The 08-13 corrections still hold. Changed since then, and
+> corrected inline:
+> - **Dispatcher line references** (§1).
+> - **`capability_scope`** is now a frozen tuple (§2).
+> - **Three additions to §3:** the token ceilings (COST-GOVERNOR-1), per-unit declared
+>   ceilings, and run-scoped quota, which is on by default and closed SYSMAX-4.
+> - **The usage route** (§7) now requires the `execution.read` scope and returns token
+>   fields.
+> - **The two test files §11 said "never existed"** were added on 2026-08-15 (#406).
 
 ---
 
@@ -39,19 +49,19 @@ The OS Isolation Layer provides tenant isolation, resource quota enforcement, an
 ```
 SyscallDispatcher.dispatch()
     │
-    ├─ tenant isolation (user_id check)   — syscall_dispatcher.py:398
-    ├─ quota check → ResourceManager.check_quota()   — :418
+    ├─ tenant isolation (user_id check)   — syscall_dispatcher.py:738
+    ├─ quota check → ResourceManager.check_quota()   — :769
     │
     ▼
 Handler executes
     │
-    ├─ usage record → ResourceManager.record_usage()   — :655
+    ├─ usage record → ResourceManager.record_usage()   — :1258
     └─ ...
 ```
 
 *The step numbers this diagram used (5, 6, 11) no longer match the dispatcher's own inline
 comments, which now number a different sequence — line references are used instead, verified
-2026-08-13.*
+2026-08-13; refreshed 2026-12-26 (they were `:398`, `:418`, `:655`).*
 
 The OS layer is **non-fatal by design** — all `ResourceManager` and `SchedulerEngine` calls are wrapped in `try/except`. A broken quota system never kills a real execution.
 
@@ -62,14 +72,19 @@ The OS layer is **non-fatal by design** — all `ResourceManager` and `Scheduler
 Defined in `kernel/tenant_context.py`.
 
 ```python
-@dataclass
+@dataclass(frozen=True)
 class TenantContext:
     """Immutable tenant isolation context."""
-    tenant_id:        str        # the tenant's unique identifier (== user_id)
-    user_id:          str        # authenticated user ID within the tenant
-    namespace:        str        # canonical prefix: "tenant:{tenant_id}"
-    capability_scope: list       # explicit list of granted capabilities
+    tenant_id:        str               # the tenant's unique identifier (== user_id)
+    user_id:          str               # authenticated user ID within the tenant
+    namespace:        str               # canonical prefix: "tenant:{tenant_id}"
+    capability_scope: tuple[str, ...]   # granted capabilities; default ()
 ```
+
+> **Corrected 2026-12-26:** `capability_scope` is a **tuple**, not a list
+> (TENANT-FROZEN-SHALLOW-1). `frozen=True` stops rebinding but not in-place mutation, so a list
+> could have had a capability appended to a live security context. Code that called `.append`
+> on it now raises `AttributeError`.
 
 > **Corrected 2026-08-13 — three of the four documented fields were wrong.** The old text listed
 > `quota_group`, `priority` and `metadata`. None is an attribute of `TenantContext`; `quota_group`
@@ -99,6 +114,7 @@ rm.record_usage(execution_unit_id, {
     "syscall_count": 1,
     "wall_time_ms": 42,      # NOT "cpu_time_ms" — see below
     "memory_bytes": 0,
+    "tokens": 0,             # LLM tokens (COST-GOVERNOR-1); also read since 2026-10
 })
 ```
 
@@ -141,9 +157,23 @@ All four are env-tunable and were undocumented here:
 | `MAX_MEMORY_BYTES` | `AINDY_QUOTA_MEMORY_BYTES` | `268_435_456` (256 MB) |
 | `MAX_SYSCALLS_PER_EXECUTION` | `AINDY_QUOTA_MAX_SYSCALLS` | `100` |
 | `MAX_CONCURRENT_PER_TENANT` | `AINDY_QUOTA_MAX_CONCURRENT` | `5` |
+| `MAX_TOKENS_PER_EXECUTION` | `AINDY_QUOTA_MAX_TOKENS` | `0` (unlimited) |
+| `MAX_TOKENS_PER_TENANT_WINDOW` | `AINDY_QUOTA_MAX_TENANT_TOKENS` | `0` (unlimited) |
 
-See TECH_DEBT `SYSMAX-3` (memory bytes not OS-enforced) and `SYSMAX-4` (syscall and wall-time
-caps are advisory).
+*Added 2026-12-26:*
+- **Token ceilings.** The last two rows are COST-GOVERNOR-1's LLM token ceilings. They default
+  to 0, so the governor is opt-in until an operator sets a number.
+- **Declared ceilings.** A unit may declare its own ceiling for `wall_time_ms`, `syscalls` or
+  `tokens`, and `effective_limit()` enforces `min(global, declared)`. A declared ceiling can
+  narrow the global one but never widen it (EXEC-ENV-BIND-1).
+- **Run-scoped quota.** `AINDY_RUN_SCOPED_QUOTA` has been **on by default** since 2026-10-04
+  (DEC-095). Guest `sys()` calls and every dispatch under an agent run's span accrue on the
+  **run's** unit, so the 100-syscall cap applies to the whole run, not to each throwaway
+  per-dispatch unit.
+
+See TECH_DEBT `SYSMAX-3` (memory bytes not OS-enforced; deferred). *Corrected 2026-12-26:* this
+also cited `SYSMAX-4` as "syscall and wall-time caps are advisory". SYSMAX-4 **closed on
+2026-10-04**, when run-scoped quota became the default (DEC-095, DEC-096).
 
 ### Quota Enforcement
 
@@ -261,6 +291,10 @@ This ensures:
 - No anonymous executions can reach any handler.
 - Every syscall is attributable to a specific tenant.
 - Cross-tenant data access is structurally impossible within the dispatcher path.
+- *Added 2026-12-26:* the dispatcher also refuses a payload whose `user_id` (or a forwarded
+  user id) differs from the caller's, with `TENANT_VIOLATION`. A payload it cannot compare is
+  refused too, fail-closed (FR-53/54, DEC-099..103). Extension runtime calls must carry
+  matching `tenant_user_id` metadata.
 
 Route-level isolation (user_id scoping on queries) is enforced separately in DAO methods and API handlers.
 
@@ -272,10 +306,13 @@ Route-level isolation (user_id scoping on queries) is enforced separately in DAO
 GET /platform/tenants/{tenant_id}/usage
 ```
 
-Served by `AINDY/routes/platform/platform_ops_router.py:99` — **not** `routes/platform_router.py`.
+Served by `AINDY/routes/platform/platform_ops_router.py:105` — **not** `routes/platform_router.py`.
 
-**Auth: JWT only, and self-only.** There is no `enforce_api_key_scope` on this route, so the
-`memory.read` scope the old text claimed is not required — and not sufficient either. The handler
+**Auth: self-only, and an API key needs `execution.read`.** *Corrected 2026-12-26:* this
+said "JWT only — there is no `enforce_api_key_scope` on this route". Since #465
+(KEY-SCOPE-ESCALATION-1, 2026-08-16), the route depends on
+`enforce_api_key_scope(Scopes.EXECUTION_READ)`. The `memory.read` scope the original text named
+is still wrong. The handler
 compares the caller's `sub` against the path `tenant_id` and raises **403 `TENANT_VIOLATION`** on
 mismatch, so an operator cannot read another tenant's usage through it. Rate limited **60/minute**.
 
@@ -289,11 +326,15 @@ Returns `ResourceManager.get_tenant_summary(tenant_id)` with the scheduler's `st
     "total_wall_time_ms": 1240,
     "peak_memory_bytes": 0,
     "total_syscalls": 42,
+    "total_tokens": 0,
+    "window_tokens": 0,
     "quota_limits": {
         "max_wall_time_ms": 300000,
         "max_memory_bytes": 268435456,
         "max_syscalls_per_execution": 100,
-        "max_concurrent_executions": 5
+        "max_concurrent_executions": 5,
+        "max_tokens_per_execution": 0,
+        "max_tokens_per_tenant_window": 0
     },
     "scheduler": { "...": "SchedulerEngine.stats()" }
 }
@@ -303,6 +344,8 @@ Returns `ResourceManager.get_tenant_summary(tenant_id)` with the scheduler's `st
 > `quota_group`, `syscall_count`, `cpu_time_ms`, `memory_bytes` and `priority`; the real payload
 > aggregates **across all of a tenant's execution units** (`total_*`, `peak_*`) rather than
 > reporting one active EU, and adds the `quota_limits` block and `scheduler` stats.
+> *2026-12-26:* the token fields (`total_tokens`, `window_tokens`, two `max_tokens_*` limits)
+> were added with COST-GOVERNOR-1.
 
 ---
 
@@ -390,8 +433,8 @@ There is no separate EU-level callback. `rehydrate_waiting_eus()` used to regist
 | `kernel/scheduler/` | **The real implementation** — 9 modules (`engine`, `waits`, `dispatch`, `cross_instance`, `persistence`, `recovery`, `common`, `core`). `ScheduledItem` and the `PRIORITY_*` constants live in `scheduler/common.py` |
 | `kernel/scheduler_engine.py` | A one-line shim: `from AINDY.kernel.scheduler import *`. Kept as the import path; not where the code is |
 | `kernel/event_bus.py` | Redis pub/sub distributed event bus; `publish_event()` public API |
-| `kernel/syscall_dispatcher.py` | OS layer integration points (Steps 5, 6, 11) |
+| `kernel/syscall_dispatcher.py` | OS layer integration points (tenant check `:738`, quota check `:769`, usage record `:1258`) |
 | `core/flow_run_rehydration.py` | Startup rehydration of FlowRun WAIT callbacks |
 | `core/wait_rehydration.py` | The `waiting_flow_runs` durability seed only (`ensure_waiting_flow_run_row`). *Corrected 2026-09-16: this row said "startup rehydration of EU WAIT callbacks"; that function was removed — see `flow_run_rehydration.py`'s docstring.* |
 | `AINDY/routes/platform/platform_ops_router.py` | `GET /platform/tenants/{id}/usage` (`:99`). *Corrected 2026-08-13: this row said `routes/platform_router.py`.* |
-| *(none)* | *Corrected 2026-08-13:* this table claimed `tests/unit/test_os_layer.py` and `tests/unit/test_event_bus.py` (26 tests). Neither has ever existed. The only event-bus unit test is `tests/unit/test_event_bus_redis_url.py`, which covers URL parsing alone. |
+| `tests/unit/test_os_layer.py` (54 tests), `tests/unit/test_event_bus.py` (51), `tests/unit/test_event_bus_redis_url.py` | *Corrected 2026-12-26:* the 2026-08-13 note said the first two "never existed". That was true that day; both were added on 2026-08-15 by #406 (DOCS-COVERAGE-CLAIM-1). |
