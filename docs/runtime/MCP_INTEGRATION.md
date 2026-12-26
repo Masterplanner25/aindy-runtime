@@ -1,7 +1,7 @@
 ---
 title: "MCP Integration (client-side)"
 api_version: "1.0"
-last_verified: "2026-11-11"
+last_verified: "2026-12-26"
 status: current
 owner: "platform-team"
 ---
@@ -13,12 +13,28 @@ Protocol)** servers, by discovering those tools at startup and registering each 
 normal AINDY agent tool. The MCP wire protocol lives in the published `nodus-mcp`
 package; the runtime only wires it in.
 
+> **Re-verified 2026-12-26.** These match the code:
+> - every env var and default;
+> - the read-only and write syscall lists;
+> - the `outbound.mcp` capability and `high` risk default;
+> - the `mcp_<server>_<tool>` naming;
+> - the three transports;
+> - the OAuth TTLs (1 h access, 30 d refresh, 30-day client prune), the caps (500 clients,
+>   30 registrations an hour, 10 sign-ins a minute) and the five revoke reasons;
+> - `mcp-oauth register-client`.
+>
+> Corrected inline:
+> - **MEB-3b shipped on 2026-07-11.** The doc called it deferred twice.
+> - Discovery cost under the warm pool, which is now on by default.
+> - G4a's state.
+
 **Status:** both directions shipped, opt-in.
 - **Client-side** — AINDY agents call *out* to external MCP tools (below).
 - **Server-side** — expose AINDY syscalls *as* an MCP server to Claude Desktop etc. over
   stdio or SSE, with opt-in per-session multi-tenant identity over SSE (MEB-3a)
-  ([below](#server-side--expose-aindy-syscalls-as-mcp)). Only the EffectRecord attribution
-  schema bump (MEB-3b) is deferred — see [TECH_DEBT ECOGAP-4](../../TECH_DEBT.md).
+  ([below](#server-side--expose-aindy-syscalls-as-mcp)). *Corrected 2026-12-26:* this said the
+  EffectRecord attribution schema bump (MEB-3b) is deferred. **It shipped on 2026-07-11** (Alembic
+  `0011`). See the note at the end.
 
 ## Enable it
 
@@ -55,13 +71,17 @@ Off by default — outbound MCP egress is a deliberate operator choice.
   entry because the runtime `platform-only` profile must stay manifest-empty (the "runtime
   boots clean without plugins" contract). Discovery runs once per process; in the
   per-execution nodus_worker subprocess that is once per spawn — a known cost tied to
-  NODUS-WARMPOOL-1, incurred only when MCP is enabled.
+  NODUS-WARMPOOL-1, incurred only when MCP is enabled. *Updated 2026-12-26:* the warm pool
+  (`AINDY_NODUS_WARM_POOL`) is now **on by default**. A warm worker discovers once and serves
+  many runs, so the per-spawn cost applies only on the fresh-subprocess path (`=0`) and when a
+  worker is replaced.
 - When enabled, each remote MCP tool is registered via `register_tool` into `TOOL_REGISTRY`
   — the **executable** tool path (`register_agent_tool`'s `_agent_tools` surface is
   discovery-only and is not run by `execute_tool`).
 - Registered tools carry capability **`outbound.mcp`** and default **risk `high`**, so agent
   runs must be granted that capability and (per risk policy) approved. This is also the seam
-  G4a will gate once mediated egress is activated.
+  G4a gates. *Updated 2026-12-26:* G4a's socket egress guard (`platform_layer/egress_guard.py`)
+  is built but **inert until an egress policy is registered** (ECOGAP-4).
 - MCP clients are async but `execute_tool` is synchronous; all async work runs on one
   dedicated background event loop (`mcp_client._run_sync`), which is safe whether or not the
   caller is already inside a running loop. v1 connects per call; a persistent per-server
@@ -258,6 +278,15 @@ Then add `https://mcp.example.com/mcp` as a connector. The client finds everythi
   rotation's grace window a confidential client must register again.
 - **The `Host` check** allows the public URL's host when `AINDY_MCP_SERVER_ALLOWED_HOSTS` is unset.
 
-**Deferred (MEB-3b):** tenant/session attribution columns on `EffectRecord` (records *which*
-session produced each effect — the program's only schema-contract bump) and an optional
-per-session capability-ceiling token. See `../design/MEDIATED_EFFECT_BOUNDARY_PROGRAM.md`.
+**MEB-3b — shipped 2026-07-11.** *Corrected 2026-12-26:* this paragraph said "Deferred (MEB-3b)".
+
+**What shipped:** `effect_records` carries nullable `tenant_id` and `session_id` attribution
+columns (schema contract `2026-07-11`, Alembic `0011`).
+- The multi-tenant `auth_hook` stashes the resolved identity and session id through
+  `kernel/effect_ledger.set_effect_attribution`, so an effect written under an MCP call records
+  which session produced it.
+- Attribution is never folded into the dedup hash, and a replay keeps the first writer.
+
+**Still deferred:** an index on the attribution columns, and the optional per-session
+capability-ceiling token (`mint_token(run_id=session, …)`). See
+`../design/MEDIATED_EFFECT_BOUNDARY_PROGRAM.md`.
