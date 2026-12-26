@@ -17948,3 +17948,26 @@ is a decision (DEC) and may add names to `platform_layer.__all__`; and (2) a gua
 undeclared import. That guard belongs in the app repo (it owns the importing code) and reads the
 runtime's list, so the list should be machine-readable, not only Markdown. Cross-repo: an app
 handoff in `docs/upgrades/`, not a session message.
+
+## ALEMBIC-TABLE-LIST-1 — the two hand-copied lists that keep the runtime's and the app's Alembic trees apart have drifted 🟡 P3 (found 2026-12-25, verifying `DB_OWNERSHIP_CONTRACT.md`)
+
+**Status: OPEN.** Latent: no migration has been written wrong yet.
+
+Each repo's `alembic/env.py` has a `_RUNTIME_TABLES` set. The runtime's `include_object` keeps
+only those names for runtime autogenerate; the app's drops them from app autogenerate. The app's
+comment says "keep the two sets in sync". Nothing checks either. Measured against the models:
+
+- **Runtime list (33):** lacks `effect_reversals`, `mcp_oauth_clients`, `mcp_oauth_grants`,
+  `nodus_workflows`, `user_provider_keys`, five tables its own migrations created (`0006`,
+  `0008`, `0021`, `0022`). Runtime autogenerate never sees a change to them, so an author
+  relying on it gets an empty migration. It still lists `nodus_trace_events`, which `0009`
+  dropped.
+- **App list (32):** the runtime's minus `effect_records`. So app autogenerate treats six
+  runtime tables as app tables (and `memory_nodes`, which is `create_all`-managed and on neither
+  list). A runtime column added to one of them would show up as a pending change in the app's
+  next autogenerate, which is how a table gets two migration authorities.
+
+**Fix shape.** Runtime: derive the list from `Base.metadata` after importing the runtime models
+(minus `memory_nodes`), with a test that fails when a model table is missing. App: import that
+list from the installed runtime rather than copying it. That half is an app change, requested
+in the next release's `APP_HANDOFF`.
