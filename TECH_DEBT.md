@@ -18294,3 +18294,37 @@ This is the same hand-copy shape as SDK-CONTRACT-SYNC-1.
 - Separately, drop `significance` from `_handle_memory_write`'s docstring, or wire it through
   to `MemoryNodeDAO.save`.
 
+## UI-BOOT-MODE-UNWIRED-1 — the platform SPA never learns the boot mode; its `runtime-only` branches are dead, and the CI pin guards a field nothing reads 🟡 P3 (found 2026-12-26, verifying `UI_CONTRACT.md`)
+
+**Status: OPEN.**
+
+`UI_CONTRACT.md` §Boot Mode Detection said `PlatformHomeRedirect` reads
+`data.system.runtime.boot_mode` from `GET /api/version` to choose `/flows` (runtime-only) or
+`/agent`. In fact:
+- `PlatformHomeRedirect`, `PlatformShell` and `AgentConsole` read `system.runtime.boot_mode`
+  from ui-kit's `SystemContext`.
+- `SystemContext` is filled only by `bootIdentity()`, which calls `/apps/identity/boot`, an
+  **app** route.
+- `platform/src/PlatformApp.tsx` mounts `<SystemProvider skipBoot>`, and has since the SPA was
+  added (9d1e136, 2026-05-24). So boot never runs, and `boot_mode` is ui-kit's default,
+  `"unknown"`.
+- Nothing in `platform/src/` calls `/api/version`.
+
+Every `=== "runtime-only"` branch is therefore unreachable. A runtime-only operator lands on
+`/agent`, never `/flows`. `/api/version` does expose the value, at `runtime.boot_mode` (bare
+body; there is no `data.system`).
+
+`test_cross_repo_compatibility.py::test_boot_mode_field_in_version_metadata_ui` pins the field on
+`RuntimeSurfaceResponse`. Its docstring claims the SPA reads it, so the test is green while the
+feature it guards is dead. That is the "a guard that pins a producer nobody consumes" shape.
+
+**Fix shape — pick one, in this repo:**
+- Fetch `/api/version` once in `PlatformApp` and feed `runtime.boot_mode` into the system
+  context (or a small runtime-info context), then add a component test that renders
+  `PlatformHomeRedirect` under a runtime-only version response.
+- Or delete the `runtime-only` branches and the docstring claim, if the distinction is no
+  longer wanted.
+
+Either way, correct the CI test's docstring. ui-kit's `bootIdentity` is an app-boot helper and
+should not be the runtime SPA's source of this value.
+
