@@ -247,7 +247,7 @@ A soak assertion must not be stricter than the contract.
 
 ### Open — P2 and below
 
-- **API-CONTRACT-UNENFORCED-1** — P2: the app imports 24 `AINDY.*` modules `PUBLIC_API_CONTRACT.md` does not list; all 38 transitional ones are still used; only the `platform_layer` half is guarded. Classifying them is a DEC.
+- **API-CONTRACT-UNENFORCED-1** — P2: the app's imports outran `PUBLIC_API_CONTRACT.md` (24 undeclared, classified by DEC-152); nothing checks app → runtime imports. Open for the app-side guard; ask in the next APP_HANDOFF.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
@@ -312,6 +312,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - A failed flow-graph step fails the run: DEC-149
 - Memory expansion's similar half on by default: DEC-150
 - A circuit refusal is not an audit event; the embedding sweep stops on one (FR-72): DEC-151
+- App import contract: five modules public, nineteen transitional: DEC-152
 
 ### Standing rule — not an item
 

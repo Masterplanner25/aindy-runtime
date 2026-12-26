@@ -2706,3 +2706,16 @@ The app saw every one of its 1,478 errors in an hour as "Circuit 'openai' is ope
 
 **Related Docs**
 - `AINDY/memory/embedding_jobs.py` (`process_pending_embeddings`); `AINDY/platform_layer/external_call_service.py` (`perform_external_call`); `AINDY/platform_layer/llm_client.py` (`is_circuit_refusal`, `is_quota_exhausted`); `tests/unit/test_fr72_circuit_open_sweep.py`; `TECH_DEBT.md` `FR-72`
+
+### DEC-152
+**Status:** `accepted` (2026-12-25 — the owner: "go with your classification")
+
+**Decision — classify the 24 `AINDY.*` modules the app imports that `PUBLIC_API_CONTRACT.md` did not list. Public: `AINDY.agents.runtime_api`, `AINDY.platform_layer.connector_service`, `AINDY.platform_layer.email_channel`, `AINDY.platform_layer.provider_keys`, `AINDY.platform_layer.llm_client` (the four `platform_layer` ones added to `platform_layer.__all__`). Transitional: the other 19 — 12 imported from `apps/` and 7 from the app's `scripts/` and `alembic/`.**
+
+**Why**
+Measured 2026-12-25 against the app at `81c76c9`: its production code imported 24 modules on neither list, and nothing checked (`API-CONTRACT-UNENFORCED-1`). The five promoted were built for the app to call (the route-facing agent API; FR-1 connectors; FR-6 email; FR-59 provider keys; the LLM client the app wraps), so calling them internal was wrong. The rest are real dependencies the runtime does not want to promise; transitional records them as current exceptions, which is what they are. Classifying the tooling imports the same way keeps one rule: anything the app imports is on a list.
+
+**Consequence:** a change to a public module's importable names is an API change and goes in the changelog. The guard that would stop a 25th undeclared import is still open (`API-CONTRACT-UNENFORCED-1`); it belongs in the app repo and is asked for in the next release's handoff.
+
+**Related Docs**
+- `docs/runtime/PUBLIC_API_CONTRACT.md`; `AINDY/platform_layer/__init__.py` (`__all__`, `PUBLIC_MODULES`); `tests/unit/test_platform_layer_boundary.py`; `TECH_DEBT.md` `API-CONTRACT-UNENFORCED-1`
