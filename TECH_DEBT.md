@@ -17916,3 +17916,34 @@ retired symbols — `retry_policy.py`'s module docstring (`flow_engine.py`, `MAX
 `nodus_adapter.py`'s docstring (`MAX_STEP_RETRIES`), `nodus_execution_service.py`
 (`_execute_agent_step`) — and two unread leftovers in `flow_engine/node_executor.py`
 (`POLICY["max_retries"]`, `_FLOW_RETRY_POLICY`).
+
+## API-CONTRACT-UNENFORCED-1 — the app imports 24 runtime modules the import contract does not list, and nothing checks 🟠 P2 (found 2026-12-25, verifying `PUBLIC_API_CONTRACT.md`)
+
+**Status: OPEN.**
+
+`PUBLIC_API_CONTRACT.md` calls itself the authoritative list of `AINDY.*` modules apps may
+import: 39 public, 38 transitional "to remove or replace". Measured against the app at `81c76c9`
+(on 2.46.0) with an AST walk of its non-test code:
+
+- **24 imports on neither list** — 17 from `apps/` (`agents.runtime_api`,
+  `platform_layer.llm_client`, `platform_layer.email_channel`, `platform_layer.provider_keys`,
+  `platform_layer.connector_service`, three `runtime.flow_definitions_*`, …), 7 from `scripts/`
+  and `alembic/`. Full table in the doc's **Undeclared App Imports**.
+- **All 38 transitional entries are still imported.** None retired since 2026-05.
+- Several undeclared modules were built for the app (FR-1, FR-6, FR-59, `runtime_api`) and the
+  contract was never updated.
+
+**Why it matters.** The runtime refactors "internal" modules freely and says nothing in its
+changelog. The app imports them anyway. `llm_client` changed in 2.46.0 (FR-72) and the app
+imports it, and no contract told either side. An upgrade can break the app on a
+module the runtime considers private.
+
+**What enforces what.** `test_platform_layer_boundary.py` pins only the doc's
+`platform_layer.*` lines to `platform_layer.__all__`. The app's `test_import_boundaries.py`
+checks the other direction (runtime → `apps.*`). Nothing checks app → runtime.
+
+**Closes when** (1) each undeclared module is classified public, transitional or "move it", which
+is a decision (DEC) and may add names to `platform_layer.__all__`; and (2) a guard fails on a new
+undeclared import. That guard belongs in the app repo (it owns the importing code) and reads the
+runtime's list, so the list should be machine-readable, not only Markdown. Cross-repo: an app
+handoff in `docs/upgrades/`, not a session message.
