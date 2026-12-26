@@ -259,6 +259,7 @@ A soak assertion must not be stricter than the contract.
 - **SANDBOX-GATE-ORDER-1** — the escape suite runs on the tag but `publish.yml` doesn't wait for it: the "gate" is checked after the wheel ships.
 - **SDK-CONTRACT-SYNC-1** — `SDK_CONTRACT.md`'s stable-syscall table is a hand copy of `_STABLE_SYSCALLS`. It missed two SDK-called syscalls for four months, and nothing compares them.
 - **EXT-ABI-REMOVAL-1** — the FR-23 deprecated `registry.register_syscall` / `register_agent_tool` passed their removal window at 2.14 and are still present; nothing schedules removal.
+- **MEMORY-INGEST-UNREACHABLE-1** — P3: the symbolic memory-ingest queue starts on boot and shows on health, but its only producer (`ingest_paths`) has no caller.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.

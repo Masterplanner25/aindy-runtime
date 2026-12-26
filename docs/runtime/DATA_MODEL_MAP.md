@@ -1,11 +1,17 @@
 ---
 title: "Data Model Map"
-last_verified: "2026-09-16"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Data Model Map
+
+> **Re-verified 2026-12-26** against `Base.metadata` (after importing
+> `AINDY.db.model_registry` and `AINDY.memory.memory_persistence`) and
+> `alembic/versions/`. Corrections are marked inline. The runtime owns **39** tables;
+> the Alembic head is `0022`. This doc no longer lists the migration chain, because
+> its copy went stale.
 
 > **Scope (runtime/app split).** This document maps the **runtime-owned** data
 > model as implemented in `aindy-runtime`. It was relocated from the pre-split
@@ -35,16 +41,21 @@ here.
 #### Agent (`agents`)
 - Columns
 - `id`: String, primary key, nullable: not explicitly set (primary key implies non-null), default: not defined
-- `name`: String, nullable=False, unique=True
+- `name`: String, nullable=False — **not** globally unique (*Corrected 2026-12-26:* Alembic `0016`, FR-12; see the partial unique indexes below)
 - `agent_type`: String, nullable=False
 - `description`: Text, nullable=True
 - `owner_user_id`: UUID, ForeignKey("users.id"), nullable=True, index=True
 - `is_active`: Boolean, nullable=False, default=True
 - `memory_namespace`: String, nullable=False, unique=True
 - `created_at`: DateTime(timezone=True), nullable: not explicitly set, server_default=func.now()
+- `metadata` (ORM attribute `agent_metadata`, because `metadata` is reserved on a declarative class): JSONB, nullable=True — Alembic `0015`, FR-13
+- `updated_at`: DateTime(timezone=True), nullable=True, server_default=func.now(), onupdate=func.now() — Alembic `0015`
 - Primary key: `id`
-- Unique constraints: `name`, `memory_namespace`
-- Indexes: `owner_user_id` (index=True, `ix_agents_owner_user_id`)
+- Unique constraints: `memory_namespace` (globally unique: it tags every memory node the agent writes)
+- Indexes: `owner_user_id` (index=True, `ix_agents_owner_user_id`); two **partial** unique indexes —
+  `uq_agents_name_shared` = `UNIQUE (name) WHERE owner_user_id IS NULL` and
+  `uq_agents_owner_name` = `UNIQUE (owner_user_id, name) WHERE owner_user_id IS NOT NULL`.
+  A single `UNIQUE (owner_user_id, name)` would let shared rows (NULL owner) escape the constraint.
 - Foreign keys: `owner_user_id -> users.id`
 - Relationships: None
 - Purpose: One row per agent in the ecosystem. `memory_namespace` is a stable
@@ -210,7 +221,7 @@ here.
 - `learning_style`: String, nullable=True
 - `detail_preference`: String, nullable=True
 - `learning_notes`: Text, nullable=True
-- `observation_count`: Integer, nullable: not explicitly set, default=0
+- `observation_count`: Integer, nullable=False, default=0 (*Corrected 2026-12-26:* `nullable=False` is set)
 - `last_updated`: DateTime(timezone=True), nullable=True
 - `evolution_log`: JSON, nullable: not explicitly set, default=list
 - `created_at`: DateTime(timezone=True), nullable: not explicitly set, server_default=func.now()
@@ -220,7 +231,8 @@ here.
 - Foreign keys: `user_id -> users.id`
 - Relationships: None
 - Purpose: Stores per-user identity preferences and evolution history inferred by
-  `IdentityService`. Value sets are constrained in application code
+  `IdentityService` — which is **app-owned** (`apps/identity` in aindy-apps-monolith);
+  the runtime owns only the table. Value sets are constrained in application code
   (`VALID_TONES`, `VALID_RISK_TOLERANCE`, `VALID_SPEED_VS_QUALITY`,
   `VALID_LEARNING_STYLES`, `VALID_DETAIL_PREFERENCES`).
 
@@ -232,7 +244,9 @@ canonical in source and cataloged by category in
 [`../runtime/DB_OWNERSHIP_CONTRACT.md`](./DB_OWNERSHIP_CONTRACT.md)
 (§"Runtime-Owned Models"):
 
-- **Platform access:** `api_key` (`platform_api_keys`).
+- **Platform access:** `api_key` (`platform_api_keys`), `user_provider_key`
+  (`user_provider_keys` — per-user LLM provider keys, FR-59, Alembic `0021`), `mcp_oauth`
+  (`mcp_oauth_clients`, `mcp_oauth_grants` — MCP over HTTP + OAuth, DEC-125..130, Alembic `0022`).
 - **Agent runtime persistence:** `agent_registry`, `agent_run`, `agent_event`,
   `agent_step` (`agent_steps`), `agent_trust_settings`,
   `agent_capability_mapping` (`agent_capability_mappings`).
@@ -247,9 +261,13 @@ canonical in source and cataloged by category in
 - **Dynamic platform state:** `capability`, `dynamic_flow`, `dynamic_node`,
   `webhook_subscription`.
 
-As of 2026-08-05 the runtime owns **36 tables** in `Base.metadata`. This list is
-maintained by hand; to re-derive it, enumerate `Base.metadata.tables` after importing
-`AINDY.db.model_registry` and `AINDY.memory.memory_persistence`.
+As of 2026-12-26 the runtime owns **39 tables** in `Base.metadata`. *Corrected
+2026-12-26:* this said 36 (as of 2026-08-05) and omitted the three tables added since:
+`user_provider_keys`, `mcp_oauth_clients` and `mcp_oauth_grants`. This list is maintained
+by hand; to re-derive it, enumerate `Base.metadata.tables` after importing
+`AINDY.db.model_registry` and `AINDY.memory.memory_persistence`. (The hand-copied
+`_RUNTIME_TABLES` lists that drive autogenerate drift the same way:
+ALEMBIC-TABLE-LIST-1.)
 
 The Memory Bridge models (`memory_nodes`, `memory_links`) are detailed in §5.
 
@@ -302,22 +320,12 @@ monolith tree. It tracks state in `alembic_version_runtime` (not the monolith's
 `alembic_version`) and bootstraps blank databases from packaged ORM metadata via
 `AINDY/db/schema_contract.py`.
 
-**Runtime Alembic chain** (`alembic/versions/`) — head is **`0014`**:
-- `0001_runtime_baseline` — runtime-owned baseline.
-- `0002_idempotency_constraints` — idempotency / EffectRecord constraints.
-- `0003_effect_records` — `effect_records` table (idempotency gate).
-- `0004_effect_records_completed_at_index` — `completed_at` index for TTL cleanup.
-- `0005_execution_units_wall_time_ms` — `execution_units.wall_time_ms` column.
-- `0006_nodus_workflows` — `nodus_workflows` table (RTR-1 registered `.nd` workflows).
-- `0007_agent_runs_wait_state` — agent-run wait state columns.
-- `0008_effect_reversals` — `effect_reversals` compensation ledger (AGENT-HARDEN-3).
-- `0009_drop_nodus_trace_events` — drops the dead `NodusTraceEvent` trace path (RTR-1).
-- `0010_agent_runs_flow_run_id_index` — `ix_agent_runs_flow_run_id` (RTR-3).
-- `0011_effect_records_attribution_columns` — EffectRecord attribution (MEB program).
-- `0012_flow_history_sequence_number` — `flow_history` sequence number (durable continuation).
-- `0013_nodus_scheduled_job_misfire_policy` — per-job misfire policy (ECOGAP-5a).
-- `0014_users_email_verification` — `users.is_verified` / `verified_at`, plus the
-  grandfathering backfill for accounts predating verification.
+**Runtime Alembic chain** — the revisions are `alembic/versions/NNNN_*.py`; the head is
+`RUNTIME_ALEMBIC_HEAD_REVISION` in `AINDY/db/alembic_head.py` (`0022` on 2026-12-26).
+*Corrected 2026-12-26:* this section listed the chain by hand and said the head was
+`0014`; eight revisions (`0015`–`0022`) had landed since. The list was removed rather
+than extended, as CLAUDE.md already did for the same reason. Read the directory, and
+the docstring at the top of each revision for its purpose.
 
 > **The head revision is also a packaged constant.** `RUNTIME_ALEMBIC_HEAD_REVISION` in
 > `AINDY/db/alembic_head.py` must be bumped alongside any new revision — the `alembic/`
@@ -449,9 +457,18 @@ See §1 — `MemoryMetric` (`AINDY/db/models/memory_metrics.py`).
 
 ## 5.5 Symbolic Ingest (Operational)
 
-- Ingest service: `AINDY/memory/memory_ingest_service.py` reads `memorytraces/`
-  and `memoryevents/` files and creates `memory_traces`, `memory_trace_nodes`,
-  and `memory_nodes` with provenance recorded in `extra`.
+- Ingest service: `AINDY/memory/memory_ingest_service.py`.
+  `MemoryIngestService.ingest_paths()` reads the files at the paths it is given and
+  enqueues one payload per file. The origin kind is the file's parent-directory name;
+  the doc used to name `memorytraces/` and `memoryevents/`, but nothing in the code
+  fixes them. The queue's worker, `persist_memory_ingest_payload`, writes a
+  `memory_traces` row, a `memory_nodes` row and the `memory_trace_nodes` link between
+  them in one transaction, with provenance in
+  `extra`.
+- *Corrected 2026-12-26:* the path is **unreachable**. `ingest_paths()` is the only
+  code that enqueues, and nothing in the runtime or the app calls it. The queue is
+  still started at boot, and `memory_ingest_queue` is still reported on the health
+  routes, but it never receives work. This is filed as MEMORY-INGEST-UNREACHABLE-1.
 
 ## 6. Cross-Database Boundaries
 

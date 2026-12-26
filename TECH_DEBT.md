@@ -18174,3 +18174,28 @@ changelog entry, and mention it in the next APP_HANDOFF. For the two markers, ei
 validate an `abi_version` at those entrypoints, or note in the policy entry that they are
 version labels only.
 
+## MEMORY-INGEST-UNREACHABLE-1 — the symbolic memory-ingest queue is started on every boot and reported on health, and nothing can put work on it 🟡 P3 (found 2026-12-26, verifying `DATA_MODEL_MAP.md`)
+
+**Status: OPEN.**
+
+`AINDY/memory/memory_ingest_service.py` has one producer: `MemoryIngestService.ingest_paths()`,
+which reads files and calls `ingest_queue.enqueue(...)`. Nothing in the runtime, its scripts or
+the app calls `ingest_paths()` or constructs a `MemoryIngestService`. The consumer side is still
+live:
+- `startup.py` starts the queue;
+- `AINDY/worker/memory_ingest_worker.py` is a standalone worker for it;
+- `memory_ingest_queue` appears in the health and observability responses.
+
+So the queue's status always reports an idle queue that could never have been busy. The
+persistence half (`persist_memory_ingest_payload`) is unit-tested, but only by calling it
+directly. `DATA_MODEL_MAP.md` §5.5 described the path as operational.
+
+**Fix shape.** Decide whether symbolic file ingest is still wanted.
+- If it is, give it an entry point (a CLI subcommand or an admin route) and a test that drives
+  the entry point through the queue.
+- If it isn't, remove the service, the queue, the worker and the health field in one PR with a
+  `Removed` changelog entry.
+
+`memory_traces` and `memory_trace_nodes` stay either way, because `memory_trace_router.py` and
+the `sys.v1.memory.trace` syscall use them.
+
