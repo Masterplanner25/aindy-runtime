@@ -1,6 +1,6 @@
 ---
 title: "Security Posture"
-last_verified: "2026-08-05"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -10,6 +10,13 @@ owner: "platform-team"
 This document defines the actual security posture of `aindy-runtime` as it exists today and the security claims the repo is justified in making.
 
 It is intentionally blunt.
+
+> **Verified against source 2026-12-25.** The posture holds. Corrected: there are **three**
+> extension execution paths, not two (the subprocess plugin host, the default on a
+> single-instance profile, was missing); the escape suite runs on every tag but **does not
+> block the release** (`SANDBOX-GATE-ORDER-1`); container limits are launch requests, verified
+> by the escape suite rather than by the flags (`SANDBOX-EVIDENCE-2`); and three cross-reference
+> paths.
 
 Its purpose is to prevent overstated platform claims, align runtime behavior with deployment expectations, and make trust assumptions explicit for maintainers and downstream repos.
 
@@ -127,8 +134,11 @@ absent from the original text. Each is defensible because it is *tested*, not me
   carries a `container-grade-sandbox` tier certified on **native Linux**, verified by a
   17-vector escape suite (`pytest -m sandbox_escape`) covering filesystem escape, network
   escape, pid limits, privilege escalation, host env leak and path boundaries. Results are
-  recorded per release in an append-only log, `SANDBOX_ESCAPE_AUDIT.md`, and the suite runs
-  as a release gate on every version tag. This is a **separate execution path** from
+  recorded per release in an append-only log, `SANDBOX_ESCAPE_AUDIT.md`. The suite runs
+  on every version tag (`sandbox-escape-linux.yml`), but in a **separate workflow that
+  `publish.yml` does not wait for**: the wheel is published whether or not it passes, and the
+  release checklist's "confirm green" step happens afterwards (`SANDBOX-GATE-ORDER-1`). The 17
+  tests live in `tests/sandbox/`. This is a **separate execution path** from
   in-process extensions — see the sharpened distinction under "Not Fully Solved" below.
 - **Signed extension bundles.** Ed25519 detached signatures with a trust registry and a
   CycloneDX-lite SBOM (`platform_layer/extension_signing.py`). The production profile can
@@ -162,7 +172,7 @@ avoidance is no longer accurate — for the **containerized** path the claim is 
 17-vector escape suite and a per-release audit log. It remains unsupportable for the
 in-process path. State the path, and state the platform: the certification is for native
 Linux, and macOS/Docker-Desktop backends are covered separately in
-`MACOS_CONTAINER_POLICY.md`.
+`../operations/MACOS_CONTAINER_POLICY.md`.
 
 ---
 
@@ -192,16 +202,22 @@ If extension code runs **in-process** — the `AINDY_TRUST_EXTERNAL_PYTHON_EXTEN
 tenant and capability checks alone do not prove strong code isolation. That path is a
 trusted-code mechanism. It is not a sandbox and must not be described as one.
 
-**The distinction this document originally lacked:** the runtime has *two* extension
-execution paths, and this limitation applies to only one of them.
+**The distinction this document originally lacked:** extension code has *three* execution
+paths, and this limitation applies fully to the first and partly to the second.
 
 | Path | Isolation | Claimable as |
 |---|---|---|
 | In-process (`AINDY_TRUST_EXTERNAL_PYTHON_EXTENSIONS`) | none — same process, same interpreter | trusted internal code only |
-| Containerized (`ContainerizedOciSandboxRunner`) | OCI container, `--network none`, dropped capabilities, read-only rootfs, pid limits | container-grade, escape-tested on native Linux |
+| Plugin host, subprocess runner (`insecure_dev_subprocess`; the default on `single-instance`) | separate process; Python-level guards on imports, network, files and env (`EXTENSION_CAPABILITIES.md`) | containment for trusted or reviewed plugins; **not** a hostile-code boundary |
+| Plugin host, container runner (`containerized_oci`; the default on distributed profiles) | OCI container launched with `--network none`, dropped capabilities, read-only rootfs, pid limits | container-grade, escape-tested on native Linux |
 
-Conflating them in either direction is the error to avoid: do not claim the in-process path
-is sandboxed, and do not deny the container path the posture its escape suite demonstrates.
+The container flags are what the runner **requests**; the escape suite (and the live probe) are
+the evidence, and resource limits stay a request (`SANDBOX-EVIDENCE-2`, DEC-143). Selection:
+`AINDY_PLUGIN_SANDBOX_RUNNER`, else by profile (`ARCHITECTURE.md`).
+
+Conflating them in either direction is the error to avoid: do not claim the in-process or
+subprocess path is sandboxed, and do not deny the container path the posture its escape suite
+demonstrates.
 
 ### 2. Marketplace-Grade Third-Party Execution
 A generalized external extension ecosystem requires stronger default isolation, reviewability, and abuse resistance than the runtime currently claims.
@@ -323,8 +339,9 @@ This document should align with:
 - `EXECUTION_INVARIANTS.md`
 - `PUBLIC_RUNTIME_SURFACES.md`
 - `EXTENSION_TRUST_MODEL.md`
-- `SECURITY_POLICY.md`
-- future `CROSS_REPO_COMPATIBILITY.md`
+- `SECURITY_MATRIX.md`, `EXTENSION_CAPABILITIES.md`, `EXTENSION_PROVENANCE.md`
+- `../governance/SECURITY_POLICY.md`
+- `../governance/CROSS_REPO_COMPATIBILITY.md`
 
 These docs answer different questions:
 
