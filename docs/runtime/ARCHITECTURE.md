@@ -1,11 +1,15 @@
 ---
 title: "Runtime Architecture"
-last_verified: "2026-05-29"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Runtime Architecture
+
+> **Verified against source 2026-12-25.** The framing holds. Corrected: a dangling "governing
+> docs above" reference, the sandbox runner selection (and that the strong runner cannot be
+> launched today), and the pointer table, which now includes the per-file module map.
 
 
 ## Current Runtime Posture
@@ -19,7 +23,9 @@ That means:
 - the runtime does not currently claim a hardened hostile multitenant or arbitrary third-party extension-host posture
 
 This architecture document preserves broader design context, but current support
-claims should be interpreted through the governing docs above.
+claims should be interpreted through the governing docs: `SECURITY_POSTURE.md` and
+`PROFILE_SUPPORT_MATRIX.md`. For where each part of the code lives, see
+`RUNTIME_MODULE_MAP.md`.
 
 ## Local + Cloud Distribution Context
 
@@ -43,15 +49,18 @@ supported posture.
 Five areas where the local-to-cloud design context still has architectural value:
 
 **1. Sandbox runner selection by deployment profile.**
-The `insecure_dev_subprocess` runner is acceptable for trusted-internal local
-operation. Stronger isolation mechanisms such as `containerized_oci` or
-`strong_sandbox_vm` are relevant for stricter future deployment contexts.
-Their presence as technical mechanisms does not automatically establish broader
-current support claims.
+`AINDY_PLUGIN_SANDBOX_RUNNER` selects the plugin sandbox runner explicitly. Otherwise a
+single-instance profile gets `insecure_dev_subprocess` (acceptable for trusted-internal local
+operation) and a distributed profile gets `containerized_oci`, the container-grade tier
+certified on native Linux by the escape suite (`SANDBOX_ESCAPE_AUDIT.md`).
+`strong_sandbox_vm` is only ever selected explicitly, and **cannot be launched today**: its
+launcher, `aindy-sandbox-vm`, does not exist (`SANDBOX-LAUNCHER-1`). The presence of these
+mechanisms does not by itself establish broader support claims.
 
 **2. Extension isolation tiers are calibrated to deployment context.**
 Tier 1 (kernel-resident, trusted-operator code) and Tier 2 (externalized plugin-host
-execution) remain meaningful implementation distinctions. They should not be
+execution) remain meaningful implementation distinctions. Tier 2's guards are Python-level
+inside the worker process, not an OS sandbox (`EXTENSION_CAPABILITIES.md`). They should not be
 over-read as proof that the runtime currently supports a general hardened
 third-party extension platform.
 
@@ -134,12 +143,17 @@ Stability is governed by `PUBLIC_RUNTIME_SURFACES.md` and
 
 | Topic | Document |
 |---|---|
+| Per-file module inventory | [RUNTIME_MODULE_MAP.md](./RUNTIME_MODULE_MAP.md) |
 | Foundational execution pattern | [FOUNDATIONAL_PATTERN.md](./FOUNDATIONAL_PATTERN.md) |
 | Runtime support posture | [SECURITY_POSTURE.md](./SECURITY_POSTURE.md) |
 | Supported deployment profiles | [PROFILE_SUPPORT_MATRIX.md](../operations/PROFILE_SUPPORT_MATRIX.md) |
 | Deployment profile enforcement | [DEPLOYMENT_PROFILES.md](../operations/DEPLOYMENT_PROFILES.md) |
 | Extension trust and ownership | [EXTENSION_TRUST_MODEL.md](./EXTENSION_TRUST_MODEL.md) |
 | Extension ABI versioning | [EXTENSION_ABI.md](./EXTENSION_ABI.md) |
+| Extension capabilities and provenance | [EXTENSION_CAPABILITIES.md](./EXTENSION_CAPABILITIES.md), [EXTENSION_PROVENANCE.md](./EXTENSION_PROVENANCE.md) |
+| Which `AINDY.*` modules apps may import | [PUBLIC_API_CONTRACT.md](./PUBLIC_API_CONTRACT.md) |
+| Database and migration ownership | [DB_OWNERSHIP_CONTRACT.md](./DB_OWNERSHIP_CONTRACT.md), [SCHEMA_LIFECYCLE.md](./SCHEMA_LIFECYCLE.md) |
+| Agent runtime | [AGENT_RUNTIME.md](./AGENT_RUNTIME.md) |
 | Public runtime surfaces | [PUBLIC_RUNTIME_SURFACES.md](./PUBLIC_RUNTIME_SURFACES.md) |
 | Runtime stability interpretation | [RUNTIME_STABILITY_INDEX.md](./RUNTIME_STABILITY_INDEX.md) |
 | Cross-repo compatibility | [CROSS_REPO_COMPATIBILITY.md](../governance/CROSS_REPO_COMPATIBILITY.md) |
