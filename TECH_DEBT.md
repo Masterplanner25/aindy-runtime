@@ -18199,3 +18199,34 @@ directly. `DATA_MODEL_MAP.md` §5.5 described the path as operational.
 `memory_traces` and `memory_trace_nodes` stay either way, because `memory_trace_router.py` and
 the `sys.v1.memory.trace` syscall use them.
 
+## WATCHER-FLOW-OWNERSHIP-1 — the runtime-owned `/watcher/signals` routes only work when the app is loaded 🟡 P3 (found 2026-12-26, verifying `EXECUTION_CONTRACT.md`)
+
+**Status: OPEN.**
+
+`AINDY/routes/watcher_router.py` is runtime-owned, and the Python SDK's watcher client hardcodes
+both of its signal paths (`SDK_CONTRACT.md`). Neither route does its own work:
+- `POST /watcher/signals` calls `run_flow("watcher_signals_receive")`. Only `aindy-apps-monolith`
+  registers that flow (`apps/automation/flows/watcher_flows.py`, `apps/tasks/flows/tasks_flows.py`).
+  It persists through the app's `sys.v1.watcher.ingest` syscall into the app-owned
+  `watcher_signals` table.
+- `GET /watcher/signals` dispatches `sys.v1.watcher.query`, which the app also registers
+  (`apps/automation/syscalls/syscall_handlers.py`).
+
+On a bare runtime, `run_flow` raises `KeyError("Flow 'watcher_signals_receive' not registered")`,
+so the POST answers 500. The GET fails on the unknown syscall. The runtime's tests patch the flow,
+so nothing exercises the bare case. `ROUTE_OWNERSHIP_INVENTORY.md` notes the delegation but not
+the dependency.
+
+The ownership is split, not just the code. The runtime owns the route, its auth and the
+watcher-key tables. The app owns the signal store and the logic.
+
+**Fix shape — pick one:**
+- Move the signal store and the two syscalls into the runtime. That is a schema change plus an
+  app migration.
+- Make the dependency explicit: answer 503 with a clear "watcher not configured" error when the
+  flow or syscall is not registered, and say in `SDK_CONTRACT.md` that the watcher surface
+  requires the app.
+
+The second is small. The first is the right shape only if a non-app consumer needs watcher
+signals.
+

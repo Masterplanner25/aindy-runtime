@@ -1,6 +1,6 @@
 ---
 title: "Execution Contract"
-last_verified: "2026-09-16"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -34,6 +34,17 @@ owner: "platform-team"
 >
 > For what the runtime actually guarantees today, read `EXECUTION_INVARIANTS.md` — that document
 > is source-verified and is the one to trust on conflict.
+>
+> **Re-verified 2026-12-26.** The table above still holds:
+> - None of the four `Execution*` classes exists.
+> - The five `execution.*` events are unchanged.
+> - None of the three linter artefacts exists here or in `aindy-apps-monolith`.
+>
+> Three things are corrected inline:
+> - The outbound event line numbers, plus the `external.call.rejected` branch added by FR-72.
+> - The Watcher section. Its route is the runtime's `/watcher/signals`, and it now enters the
+>   pipeline. It also depends on the app (WATCHER-FLOW-OWNERSHIP-1).
+> - The status-note bullets, which are now marked as monolith-era.
 
 ---
 
@@ -138,10 +149,23 @@ Current behavior:
 
 ### Watcher
 
-- `POST /apps/watcher/signals`
+- `POST /watcher/signals` — *Corrected 2026-12-26:* the path has no `/apps` prefix. The
+  router is the runtime's own (`AINDY/routes/watcher_router.py`, prefix `/watcher`).
 - Runtime: `routes.watcher_router.receive_signals`
 
-Current behavior:
+> **Corrected 2026-12-26:**
+> - The route now enters the pipeline (`execute_with_pipeline_sync`, route name
+>   `watcher.signals.receive`), so it does get an execution unit.
+> - Its work is `run_flow("watcher_signals_receive")`, a flow that only `aindy-apps-monolith`
+>   registers. That app flow persists through the app's `sys.v1.watcher.ingest` syscall, into
+>   the app-owned `watcher_signals` table.
+> - `GET /watcher/signals` calls the app's `sys.v1.watcher.query` the same way.
+> - So on a bare runtime both fail. POST answers 500, because the unregistered flow raises
+>   `KeyError`. Filed as WATCHER-FLOW-OWNERSHIP-1.
+>
+> The bullets below are the pre-split description.
+
+Current behavior (pre-split):
 
 - Ingest path is persist-first batch storage
 - ETA and Infinity updates are fire-and-forget follow-ons
@@ -345,9 +369,14 @@ external.call.started
 external.call.completed
 ```
 
-*Verified real 2026-08-13* — emitted by `platform_layer/external_call_service.py`
-(`:79`, `:101`, `:122`), the FR-1 outbound boundary. This is the one part of the observability
-section that is fully implemented.
+*Verified real 2026-08-13; re-verified 2026-12-26* — emitted by
+`platform_layer/external_call_service.py::perform_external_call` (`started` at `:112`,
+`completed` at `:134`, and the failure pair in its `except` branch), the FR-1 outbound
+boundary. This is the one part of the observability section that is fully implemented.
+
+*Added 2026-12-26 (FR-72, DEC-151):* when a circuit breaker refuses the call, nothing left
+the process. That case emits `external.call.rejected` and **neither** of the failure events
+below, so an outage no longer writes permanent audit rows for every refused call.
 
 Required outbound failure sequence:
 
@@ -445,6 +474,7 @@ Any OpenAI, HTTP, watcher delivery, or other outbound third-party call triggered
 - `external.call.started`
 - `external.call.completed` or `external.call.failed`
 - `error.external_call` on failure
+- *(as built, 2026-12-26)* `external.call.rejected` instead of the two failure events when a circuit breaker refuses the call (DEC-151)
 
 Minimum outbound metadata:
 
@@ -643,6 +673,11 @@ Status note:
 > fact that holds — every non-exempt route is wrapped — is pinned by a derived census in
 > `tests/unit/test_route_execution_guard.py`. The four bullets below describe the monolith at
 > the time of writing.
+>
+> *Re-verified 2026-12-26:* `aindy-apps-monolith` has no `tools/` directory, no
+> `.pre-commit-config.yaml`, and no file that mentions `execution_contract_linter`. The
+> linter the bullets describe exists in neither repo. Read the third and fourth bullets as
+> history.
 
 - Route-level normalization improved materially after introduction of `core/execution_pipeline/` and `core/execution_helper.py` (`execute_with_pipeline` — real, still the entry helper).
 - That change unifies request-scoped trace creation, best-effort lifecycle event emission, and response passthrough on several legacy route groups without yet introducing a single persisted `ExecutionRecord` model.
