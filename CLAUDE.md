@@ -252,6 +252,7 @@ A soak assertion must not be stricter than the contract.
 - **SIGNING-TRUST-SOURCE-1** — P2: plugin signing can't be enabled; only tests call `register_trusted_key`, so `AINDY_REQUIRE_SIGNED_PLUGINS` on production refuses every external artifact. Fails closed.
 - **EXT-CAP-POLICY-DRIFT-1** — the extension capability policy on `/api/version` says writes are denied (a per-call temp dir is writable) and lists two capabilities no surface supports.
 - **SYSCALL-STABILITY-2** — `SyscallEntry.stable` defaults `True`: a new syscall is advertised stable unless its author opts out (15 of 24 today).
+- **EVENT-COMMIT-SIDE-EFFECT-1** — `emit_system_event(db=<request session>)` commits the handler's pending writes mid-request (confirmed: planner's `perform_external_call`). Census before fixing.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
@@ -274,7 +275,7 @@ A soak assertion must not be stricter than the contract.
 
 ### Open — programs and multi-item prefixes
 
-- **APP-FR-\*** — app-side feature requests. **Next: FR-73** (check the app's register AND its open PRs first). Open: FR-72 (built, DEC-151; closes on the app's live report). Closed: FR-14, FR-43..71.
+- **APP-FR-\*** — app-side feature requests. **Next: FR-73** (check the app's register AND its open PRs first). Open: none. Closed: FR-14, FR-43..72 (FR-72 closed 2026-12-25 on the app's live hour).
 - **ECOGAP-\*** — ECOGAP-1 ph1–3 and ECOGAP-4 G4b shipped opt-in; G4a built-but-INERT until a policy is registered. ECOGAP-2 is C2/C3, ECOGAP-3 is MEMORY-EMBEDDING-PROVIDER-1 — don't double-track.
 - **RTR-\*** — 1/5/6 closed; 2/3/4/7 harden-halves done. RTR-4 remaining: soak + flip `AINDY_DELEGATION_PRIVATE_MEMORY`; delegate writes take the deferred path, so `MemoryNodeDAO.save` is the chokepoint.
 - **DOCS-\*** — check `APP_ROUTERS` + `ROUTE_OWNERSHIP_INVENTORY.md`, never file presence, before calling a route runtime-owned.
