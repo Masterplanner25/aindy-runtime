@@ -18066,3 +18066,19 @@ failing requests (by design) while the directly committed `external.call.failed`
 (AST walk, as the other censuses here do), then either route them through `queue_system_event` or give
 `emit_system_event` the pipeline check `queue_system_event` has. Mind RT-MEMTXN-LEAK-1: do not hold the request
 transaction across the external call instead.
+
+## AGENT-ROSTER-VOCAB-1 — the system agent roster is a vocabulary under `AINDY/db/models/` 🟡 P3 (found 2026-12-25, verifying `APP_AGENT_REGISTRATION.md`)
+
+**Status: OPEN.**
+
+`SYSTEM_AGENT_SPECS` (names, namespaces, types, descriptions) lives in `AINDY/db/models/agent.py`.
+`scripts/check_schema_version.py` content-hashes every file under `AINDY/db/models/`, so changing a
+system agent's description, or adding one, costs a `SCHEMA_CONTRACT_VERSION` bump, a baseline
+regeneration and two test edits for a change with no DDL. That is the cost CLAUDE.md's rule
+names ("Never put a vocabulary under `db/models/`"), and the reason AGENT-EVENT-VOCAB-1 moved
+the event vocabulary out. The roster was consolidated there on 2026-08-15 (FR-12, #421), a
+month before that rule was written, and never moved.
+
+**Fix shape.** Move `SYSTEM_AGENT_SPECS` / `SYSTEM_AGENTS` to a module outside `db/models/` (as
+`AINDY/agents/agent_event_types.py` did), keep a re-export from `db/models/agent.py` for
+importers, and do the one schema bump that move costs.

@@ -1,12 +1,17 @@
 ---
 title: "App and Agent Registration"
 api_version: "1.0"
-last_verified: "2026-06-14"
+last_verified: "2026-12-25"
 status: current
 owner: "platform-team"
 ---
 
 # App and Agent Registration
+
+> **Verified against source 2026-12-25.** The app half held. The agent half predated FR-12
+> (2026-08-15): the system roster moved to `SYSTEM_AGENT_SPECS` in `AINDY/db/models/agent.py`,
+> system namespaces are reserved, there is a restore endpoint and an in-process
+> `register_agent`, and users can own agents. Corrected below.
 
 Two distinct registration models exist in the runtime. **Apps** are router/flow-connected
 services. **Agents** are namespaced, memory-connected entities. They are orthogonal — an app
@@ -68,7 +73,12 @@ where their memory stats and recall capability are surfaced.
 
 ### System agents (auto-seeded)
 
-The following agents are seeded into the `agents` table on every startup (idempotent):
+The roster is `SYSTEM_AGENT_SPECS` in `AINDY/db/models/agent.py`, the one declaration both the
+boot seed and the reserved-namespace guard read. Boot (`startup._bootstrap_system_agents`, phase
+5.6) **seeds and repairs** these rows by namespace: `name`, `agent_type` and `description` are
+restored from the spec. `is_active` is **not** repaired, because deactivating one is a
+deliberate operator action (see below). Their namespaces are **reserved**: nobody can register
+them.
 
 | Name     | Namespace  | Purpose                                      |
 |----------|------------|----------------------------------------------|
@@ -82,8 +92,14 @@ The following agents are seeded into the `agents` table on every startup (idempo
 
 ### Registering a custom agent
 
-Use the admin-only endpoint. Idempotent on `memory_namespace` — re-posting updates the
-name and description without creating a duplicate.
+Two ways, both idempotent on `memory_namespace`:
+
+- **From an app bootstrap, in process:** `AINDY.platform_layer.registry.register_agent(name,
+  memory_namespace, *, agent_type="custom", description=None, owner_user_id=None, metadata=None,
+  overwrite=False)`. A reserved namespace raises `ValueError`.
+- **Over HTTP, admin only:** the endpoint below. A reserved namespace answers **409**.
+  Re-posting an existing namespace updates `name`, `agent_type` and `description` **and
+  reactivates it** (`is_active=true`), without creating a duplicate.
 
 ```http
 POST /platform/admin/agents/register
@@ -133,7 +149,26 @@ Authorization: Bearer <admin-jwt>
 ```
 
 Soft-delete only. The agent row is marked `is_active=false`; all memory nodes tagged with
-that namespace are preserved. The agent disappears from the Agent Registry screen.
+that namespace are preserved. The agent disappears from agent listings, memory routing and the
+Agent Registry screen. The response carries `deactivated: true`, and for a system agent a
+`warning`: a restart does **not** re-enable it.
+
+### Restoring an agent
+
+```http
+POST /platform/admin/agents/{namespace}/restore
+Authorization: Bearer <admin-jwt>
+```
+
+Sets `is_active=true`; for a system agent it also restores the identity fields from the spec.
+No restart needed.
+
+### User-owned agents (FR-12)
+
+A signed-in user can own agents, separately from the admin roster: `GET /platform/agents`,
+`POST /platform/agents`, `PATCH` / `DELETE /platform/agents/{slug}`, and
+`POST /platform/agents/{slug}/restore` (`routes/platform/agents_router.py`). Every read is scoped
+to the caller; admin listings show `owner_user_id`.
 
 ### Memory namespace convention
 
@@ -147,7 +182,7 @@ federated search panels can query them by namespace.
 
 | | Apps | Agents |
 |---|---|---|
-| Registered via | `publish_bootstrap_registration()` in bootstrap module | `POST /platform/admin/agents/register` |
+| Registered via | `publish_bootstrap_registration()` in bootstrap module | `registry.register_agent()` in a bootstrap, `POST /platform/admin/agents/register`, or a user's `POST /platform/agents` |
 | Visible in | Execution Console → Connected Apps | Agent Registry |
 | Primary identifier | App name string | Memory namespace |
 | Runtime concern | Router/flow registration, execution pipeline tracking | Memory namespace, agent type, active state |
@@ -160,8 +195,12 @@ federated search panels can query them by namespace.
 - **App not appearing in Connected Apps?** Check that `publish_bootstrap_registration` is
   called in the bootstrap module *and* that the bootstrap module is listed in
   `aindy_plugins.json`.
-- **Agent not appearing in Agent Registry?** Either call `POST /platform/admin/agents/register`
-  or add the agent to `_SYSTEM_AGENTS` in `_bootstrap_system_agents()` in `startup.py`.
+- **Agent not appearing in Agent Registry?** Register it (`registry.register_agent()` or
+  `POST /platform/admin/agents/register`), or restore it if it was deactivated
+  (`POST /platform/admin/agents/{namespace}/restore`). Only platform components belong in
+  `SYSTEM_AGENT_SPECS`; editing it is a change under `AINDY/db/models/` and costs a schema-contract
+  bump (`AGENT-ROSTER-VOCAB-1`).
+- **409 on register?** The namespace is reserved for a system agent.
 - **Domain Health showing nothing?** Call `publish_core_domains(["your-domain"])` in the
   bootstrap module.
 - **Health check not running?** Register via `register_health_check("app-name", fn)` where
