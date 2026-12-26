@@ -1,6 +1,6 @@
 ---
 title: "Memory Address Space (MAS)"
-last_verified: "2026-11-08"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -23,6 +23,19 @@ The Memory Address Space transforms `MemoryNode` from a flat, tag/semantic-only 
 >
 > All corrected in place and marked. **If you integrated against §8, §9 or §10 as written,
 > re-read them** — those are the sections a caller would have coded against.
+>
+> **Re-verified 2026-12-26.** Still true: the constants, the DAO method signatures, the four
+> columns, the endpoint defaults, the scope, the depth cap and the 404; `flatten_tree` still has
+> no callers.
+>
+> Corrected inline:
+> - **§8 rule 1** said a write path naming a node id is "used as-is". Since FR-67 (DEC-131) it
+>   is **refused**.
+> - **Function count:** the module has 18 functions, not 16.
+> - **Line references** refreshed.
+> - **§10:** added `memory.similar`. The "stability disagreement" was settled by design, and
+>   `memory.list` is now in the rename guard.
+> - **§11:** a MAS test suite exists (78 tests).
 
 ---
 
@@ -46,6 +59,10 @@ Examples:
 /memory/user-abc/decisions/outcome/7c3b...
 /memory/user-abc/_legacy/insight/1a2b...   ← auto-derived for old nodes
 ```
+
+*Added 2026-12-26:* two helpers the original inventory predates — `node_id_from_path(path)`
+(the UUID leaf of a node path) and `stored_path_fields(user_id=, memory_type=, node_id=)` (the
+path/namespace/addr_type/parent_path a write stores; MEM-PATH-NULL-1).
 
 Constants (in `memory/memory_address_space.py`):
 - `MAS_ROOT = "/memory"`
@@ -213,14 +230,20 @@ Rules (in priority order), **corrected 2026-08-13** against
 
 1. If `payload["path"]` is set → `normalize_path` + `validate_tenant_path` (raises on a
    cross-tenant path), then `parse_path`.
-   - If the parsed path **already carries a `node_id`** → used as-is.
-   - If it does **not** → a new node_id is generated under the parsed namespace/addr_type.
-     *The old rule 1 said "use it directly", which is only half true — a path without a node_id
-     is a prefix, and the write lands at a freshly generated child of it.*
+   - If the parsed path **carries a `node_id`** → **refused** with `InvalidMemoryPath`, a
+     `ValueError` with `failure_class` `invalid`. *Corrected 2026-12-26:* this said "used
+     as-is". Since FR-67 (DEC-131), the leaf is the node's id and is assigned at write. A
+     caller-chosen leaf used to be stored verbatim on a row with a *different* id. Honouring a
+     UUID leaf instead would let a primary-key collision reveal that another tenant's node id
+     exists.
+   - Otherwise → a new node_id is generated under the parsed namespace/addr_type. A path names
+     the namespace and type only.
 2. Otherwise `namespace = payload["namespace"] or "general"` and
    `addr_type = payload["addr_type"] or node_type`, then `generate_node_path`.
 
-`node_type` itself defaults to **`"general"`**, not `"node"`.
+`node_type` itself defaults to **`"general"`** *inside `path_from_write_payload`*, not
+`"node"`. *Note 2026-12-26:* `sys.v1.memory.write` passes its own default `node_type="insight"`
+in, so an un-typed syscall write lands under `/memory/{tenant}/general/insight/…`.
 
 > **The old rule 4 was wrong in a way worth calling out.** It said the fallback namespace is
 > **`_legacy`**. It is **`general`**. `LEGACY_NAMESPACE` is used only by `derive_legacy_path`
@@ -237,7 +260,7 @@ back independently.
 ## 9. API Endpoints
 
 > **Corrected 2026-08-13.** This section said *"All in `routes/platform_router.py`"*. They are
-> in **`AINDY/routes/platform/platform_ops_router.py`** (`:117`, `:137`, `:157`), registered under
+> in **`AINDY/routes/platform/platform_ops_router.py`** (`:123`, `:143`, `:163` as of 2026-12-26), registered under
 > the `/platform` prefix via `PLATFORM_ROUTERS`. Response shapes, defaults and the depth cap were
 > also wrong — every correction below is against that file.
 
@@ -308,22 +331,22 @@ MAS path methods are exposed as syscalls. All carry capability **`memory.read`**
 | `sys.v1.memory.tree` | `build_tree(walk_path(...))` | `memory.read` | ✘ | ✔ as documented |
 | `sys.v1.memory.trace` | `causal_trace` | `memory.read` | ✘ | ✔ as documented |
 | `sys.v1.memory.search` | semantic search | `memory.read` | — | **Missing from this table** |
-| `sys.v1.memory.delete` | hard delete, cascade | **`memory.delete`** | — | **Missing** — shipped 2026-07-11, irreversible, tenant-scoped |
+| `sys.v1.memory.delete` | hard delete, cascade | **`memory.delete`** | ✔ | **Missing** — shipped 2026-07-11, irreversible, tenant-scoped |
+| `sys.v1.memory.similar` | embedding similarity recall (`min_similarity`, `node_type`) | `memory.read` | ✘ | *Added 2026-12-26* — DEC-142 |
 
-### Stability: the two MAS syscalls disagree with themselves
+### Stability: experimental, and guarded against rename
 
-`sys.v1.memory.tree` and `sys.v1.memory.trace` are registered **`stable=False`**
-(`syscall_registry.py:1487`, `:1501`), so `GET /platform/syscalls` advertises them as
-experimental. Both are also in **`_STABLE_SYSCALLS`** in
-`tests/unit/test_cross_repo_compatibility.py`, the CI-enforced cross-repo contract where
-renaming or removing an entry is a **MAJOR** version bump.
+`sys.v1.memory.list`, `.tree` and `.trace` are registered **`stable=False`**
+(`syscall_registry.py`), so `GET /platform/syscalls` advertises them as experimental. All three
+are also in **`_STABLE_SYSCALLS`** in `tests/unit/test_cross_repo_compatibility.py`, the
+CI-enforced cross-repo guard where renaming or removing an entry is a **MAJOR** version bump.
 
-Two sources of truth, opposite answers, on exactly the two syscalls this document exists to
-describe. `sys.v1.memory.list` is consistent — `stable=False` and absent from the contract.
-
-Recorded, not resolved: reconciling them is a code change, and which direction is correct is a
-product decision about what has actually been promised to consumers. Part of the wider
-stable-flag conflict noted in `PUBLIC_RUNTIME_SURFACES.md` and `SYSCALL_REFERENCE.md`.
+*Resolved — corrected 2026-12-26.* This section recorded the pair as "two sources of truth,
+opposite answers", and said `memory.list` was absent from the guard. The guard's own comment
+now settles it: membership is a **rename/removal guarantee, not a maturity claim**. "The
+shape may change, but we will not rename it out from under you" is a coherent promise.
+`memory.list` was added on 2026-08-13 because the shipped SDK dispatches it. (The related
+default — `SyscallEntry.stable` is `True` unless an author opts out — is SYSCALL-STABILITY-2.)
 
 ---
 
@@ -331,10 +354,10 @@ stable-flag conflict noted in `PUBLIC_RUNTIME_SURFACES.md` and `SYSCALL_REFERENC
 
 | File | Role |
 |------|------|
-| `AINDY/memory/memory_address_space.py` | All path utilities: normalize, parse, build, generate, derive_legacy, wildcard helpers, tree ops. **16 functions + 3 constants, all verified present 2026-08-13** |
+| `AINDY/memory/memory_address_space.py` | All path utilities: normalize, parse, build, generate, derive_legacy, wildcard helpers, tree ops. **18 functions + 3 constants** (16 verified 2026-08-13; `node_id_from_path` and `stored_path_fields` added since) |
 | `AINDY/memory/memory_persistence.py` | `MemoryNodeModel` with 4 path columns — verified present |
-| `AINDY/db/dao/memory_node_dao.py` | 6 path DAO methods (`:1591`–`:1724`) — all verified present with the documented signatures |
+| `AINDY/db/dao/memory_node_dao.py` | 6 path DAO methods (`:1770`–`:1903` as of 2026-12-26) — all present with the documented signatures |
 | *(no migration)* | The four path columns are **create_all-managed via the schema contract**, not Alembic-tracked — `memory_nodes` is deliberately absent from `env.py`'s `_RUNTIME_TABLES` allowlist. *Corrected 2026-08-13: this row cited `alembic/versions/g5h6i7j8k9l0_...py`, which never existed.* |
 | `AINDY/routes/platform/platform_ops_router.py` | 3 MAS API endpoints. *Corrected 2026-08-13: this row said `routes/platform_router.py`.* |
-| `AINDY/kernel/syscall_registry.py` | 5 MAS-aware syscall handlers + registrations |
-| *(none)* | No MAS test suite exists. *Corrected 2026-08-13 — the row previously claimed `tests/unit/test_memory_address_space.py`, 61 tests.* |
+| `AINDY/kernel/syscall_registry.py` | MAS-aware syscall handlers + registrations |
+| `tests/unit/test_memory_address_space.py` (78 tests), `tests/unit/test_memory_path_null.py` | *Corrected 2026-12-26:* the 2026-08-13 row said no MAS suite exists. That was true that day; #406 added it on 2026-08-15. |
