@@ -1,7 +1,7 @@
 ---
 title: "Syscall Reference"
 api_version: "1.0"
-last_verified: "2026-09-16"
+last_verified: "2026-12-26"
 status: current
 owner: "platform-team"
 ---
@@ -19,6 +19,20 @@ owner: "platform-team"
 > the README.
 >
 > Capability values below are generated from the registry, not hand-maintained.
+>
+> **Re-verified 2026-12-26** against `SYSCALL_REGISTRY`.
+> - **Matches:** all 24 syscalls are documented; every capability and stability value
+>   matches; and every handler default and return shape spot-checked matches.
+> - **Corrected inline:**
+>   - The envelope note claimed nothing emits `partial`/`unknown`.
+>   - `sys.v1.memory.write`'s default `node_type`, and its `significance` key, which is never
+>     read.
+>   - The `sys.v1.flow.run` return shape.
+>   - The `user_id` key the three agent read/ensure syscalls accept.
+>   - The scope table's `memory.read` row was missing two syscalls.
+> - **Note (SYSCALL-REF-SYNC-1):** the line above says the capability values are generated, but no generator or test
+>   checks this doc. The values match because someone re-checked them by hand. SDK-CONTRACT-SYNC-1
+>   is the same hand-copy shape for the SDK table.
 
 Quick reference for all syscalls registered in `SYSCALL_REGISTRY`. All calls return the
 standard response envelope:
@@ -43,6 +57,12 @@ units applied and some did not is neither `success` nor `error` — forcing it i
 a waste. **A consumer must treat any status that is not `success` as not-success and reconcile;
 never branch on `== "error"`.** `outcome` carries the per-unit detail (`None` otherwise). Nothing
 emits the new values yet: a handler opts in via `AINDY.kernel.syscall_outcome`.
+*Corrected 2026-12-26:* both values are emitted now:
+- `sys.v1.flow.run` lifts the flow result's outcome marker, so a run that completed past
+  failed fan-out branches (a lenient join) answers `partial` (FLOW-PARALLEL-1).
+- An outbound HTTP call whose transport error leaves the outcome unknowable raises
+  `EffectOutcomeUnknown`, so the envelope says `unknown` and the effect is held, not retried
+  (EFFECT-OUTCOME-UNKNOWN-1).
 
 `data` contains the handler's output on success. `error` is a string on failure, null
 on success. `warning` is set when the syscall is deprecated.
@@ -107,8 +127,10 @@ Persist a new memory node for the calling user.
 |-----|------|----------|-------------|
 | `content` | string | yes | Node text. |
 | `tags` | list[string] | no | Classification tags. |
-| `node_type` | string | no | Default: `"execution"`. |
-| `significance` | float | no | Relevance weight 0.0–1.0. Default: 0.5. |
+| `node_type` | string | no | Default: `"insight"`. One of `decision`, `outcome`, `insight`, `relationship`. *Corrected 2026-12-26:* this said `"execution"`, which the node-type check refuses. |
+| ~~`significance`~~ | float | no | *Corrected 2026-12-26:* **not read.** The handler's docstring lists it, but nothing passes it on, so a value is silently ignored. |
+| `source` | string | no | Provenance label. Default: `"syscall"`. *(Added 2026-12-26.)* |
+| `extra` | dict | no | Merged into the node's `extra`; the execution-unit id wins a key collision (ROUTE-EFFECT-BYPASS-1). *(Added 2026-12-26.)* |
 | `path` | string | no | MAS path naming the namespace and type, `/memory/{you}/{namespace}/{type}`; the node's id is assigned and becomes the last segment. A path that names a leaf is refused (`invalid`, FR-67 / DEC-131). Auto-generated if omitted. |
 | `namespace` | string | no | Optional namespace segment. |
 | `addr_type` | string | no | Optional sub-category segment. |
@@ -319,7 +341,9 @@ Execute a registered flow by name.
 | `initial_state` | dict | no | Passed to `PersistentFlowRunner.start()`. |
 | `workflow_type` | string | no | Default: same as `flow_name`. |
 
-**Returns:** `{run_id: "...", status: "...", ...}`
+**Returns:** `{flow_result: {...}}` — the runner's result, nested. When the run finished
+`partial`, the outcome marker sits beside it and the envelope status is `partial`.
+*Corrected 2026-12-26:* this said `{run_id, status, ...}` at the top level.
 
 ---
 
@@ -403,7 +427,7 @@ Submit a named async job to the automation pipeline.
 |-----|------|----------|-------------|
 | `task_name` | string | yes | Name registered in `_JOB_REGISTRY`. |
 | `payload` | dict | no | Forwarded to the job handler. |
-| `source` | string | no | Label for the AutomationLog. Default: `"syscall"`. |
+| `source` | string | no | Label stored on the `job_logs` row (`source`). Default: `"syscall"`. *(Corrected 2026-12-26: "AutomationLog" is the pre-split name.)* |
 | `max_attempts` | int | no | Retry budget. Default: 1. |
 
 **Returns:** `{log_id: "...", task_name: "...", source: "..."}`
@@ -523,6 +547,7 @@ Count `AgentRun` rows for a user.
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
 | `status` | string or list[string] | no | Filter by status value(s). |
+| `user_id` | string | no | *Added 2026-12-26.* Accepted by the schema, but it may only **repeat** the caller's own id. A different id is refused with `TENANT_VIOLATION` (FR-53, payload identity). |
 
 **Returns:** `{count: N}`
 
@@ -541,6 +566,7 @@ List recent `AgentRun` rows for a user as plain dicts.
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
 | `limit` | int | no | Max rows. Default: 10. |
+| `user_id` | string | no | *Added 2026-12-26.* May only repeat the caller's own id (FR-53). |
 
 **Returns:** `{runs: [{...}, ...]}`
 
@@ -554,7 +580,8 @@ Find or create the initial signup `AgentRun` sentinel for a user.
 
 **Stability:** experimental
 
-**Payload:** (none required)
+**Payload:** (none required). *Added 2026-12-26:* the schema accepts an optional `user_id`,
+which may only repeat the caller's own id (FR-53).
 
 **Returns:** `{run_id: "...", created: true|false}`
 
@@ -619,7 +646,7 @@ the authorizing scopes below (or `platform.admin`, which bypasses the scope gate
 
 | Syscall capability | Backing syscalls | Authorizing API-key scope(s) |
 |---|---|---|
-| `memory.read` | `sys.v1.memory.read` / `.search` / `.list` / `.tree` / `.trace` | `memory.read` **or** `memory.write` |
+| `memory.read` | `sys.v1.memory.read` / `.search` / `.similar` / `.list` / `.tree` / `.trace`, `sys.v2.memory.read` | `memory.read` **or** `memory.write` |
 | `memory.write` | `sys.v1.memory.write` | `memory.write` |
 | `memory.delete` | `sys.v1.memory.delete` | `memory.delete` (dedicated — **not** granted by `memory.write`) |
 | `memory.link` | `sys.v1.memory.link` | **none — off this surface.** No scope authorizes it here; the dispatch route denies it. Use `POST /memory/links`. |

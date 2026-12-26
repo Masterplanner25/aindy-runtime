@@ -18259,3 +18259,32 @@ rehydrate twice and assert one entry and a second-call count of 0; park a run wi
 wait condition and assert it is skipped; and the empty case. Mutation-test the first two. Then
 move INV-SCHED-002 and INV-EVENT-002 back to `covered`.
 
+## SYSCALL-REF-SYNC-1 — `SYSCALL_REFERENCE.md` says its capability values are "generated from the registry"; nothing generates or checks them 🟡 P3 (found 2026-12-26, verifying `SYSCALL_REFERENCE.md`)
+
+**Status: OPEN.**
+
+The doc opens with *"Capability values below are generated from the registry, not
+hand-maintained."* No script generates it and no test reads it. Its only test reference is a
+prose mention in `test_memory_link_syscall.py`.
+
+The 2026-12-26 re-verification diffed every entry against `SYSCALL_REGISTRY`. Capabilities and
+stability matched, but only because the 2026-08-13 pass had re-checked them by hand. Payload
+tables had drifted:
+- `sys.v1.memory.write` documented a default `node_type` of `"execution"`, which the node-type
+  check refuses. The real default is `"insight"`.
+- It also documented a `significance` key that the handler ignores. The handler's own docstring
+  lists it too, so a caller's value is silently dropped.
+- `sys.v1.flow.run`'s return shape was wrong.
+- Three agent syscalls accept an undocumented `user_id`.
+
+This is the same hand-copy shape as SDK-CONTRACT-SYNC-1.
+
+**Fix shape.**
+- Add a unit test that parses each `### \`sys.…\`` section and asserts three things: its
+  **Capability** equals `entry.capability`, its **Stability** equals `entry.stable`, and the
+  payload-table keys equal `input_schema["properties"]`, with an explicit allowlist for keys a
+  handler reads beyond the schema (`namespace`, `addr_type`, `source`, `extra`, `workflow_type`).
+  Assert that every registered syscall has a section.
+- Separately, drop `significance` from `_handle_memory_write`'s docstring, or wire it through
+  to `MemoryNodeDAO.save`.
+
