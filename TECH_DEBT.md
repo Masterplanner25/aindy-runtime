@@ -17997,3 +17997,21 @@ traced.
 `AINDY_TRUSTED_SIGNING_KEYS` = base64 public keys, or a file path), logged by fingerprint, and a
 test that a signed artifact verifies through the real loader with only that setting. Count
 unverified classes separately in the summary.
+
+## EXT-CAP-POLICY-DRIFT-1 — the published extension capability policy says things the plugin host does not do 🟡 P3 (found 2026-12-25, verifying `EXTENSION_CAPABILITIES.md`)
+
+**Status: OPEN.**
+
+`extension_capability_policy()` is served on `/api/version` as
+`public_contract.extensions.capability_model`. Three places disagree with the code:
+- `filesystem_policy.writes: "deny"`. The worker allows writes into a per-invocation
+  `aindy-sandbox-*` temp directory (deleted after the call).
+- `capabilities` lists `memory.delete` and `outbound.mcp`, but no extension surface supports
+  either. A reader of the policy would expect a plugin to be able to request them.
+- The `dynamic-plugin-node` notes say "External third-party plugin nodes run in an isolated
+  subprocess"; first-party plugin nodes do too.
+
+**Fix shape.** Make the policy say what the worker does (`writes: "per-invocation-temp-only"`),
+and split the capability list into "extension-requestable" and "known". This changes a published
+contract, so it needs a changelog fragment, which is why it was filed rather than edited in the
+docs pass.
