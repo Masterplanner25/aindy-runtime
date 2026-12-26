@@ -1,148 +1,44 @@
 ---
 title: "Memory Bridge Contract"
-last_verified: "2026-06-27"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
-﻿# Memory Bridge Contract
+# Memory Bridge Contract
 
-This document defines the Memory Bridge API contract and its security boundary based strictly on current implementation.
+This document defines the runtime-owned memory HTTP API (`AINDY/routes/memory_router.py`) and
+its security boundary. Persistence and DAO: `AINDY/memory/memory_persistence.py`,
+`AINDY/db/dao/memory_node_dao.py`. Architecture: `MEMORY_BRIDGE.md`.
 
-> **Post-split note (2026-06-27):** Path references updated for the
-> runtime/apps split. The legacy Memory Bridge `/bridge/*` API (sections 1–7)
-> is **app-owned** and now lives in the **aindy-apps-monolith** repo
-> (`apps/bridge/routes/bridge_router.py`); it no longer registers any route in
-> this runtime. The `/memory/*` router (sections 8+) is runtime-owned
-> (`AINDY/routes/memory_router.py`), as are the persistence and DAO layers
-> (`AINDY/memory/memory_persistence.py`, `AINDY/db/dao/memory_node_dao.py`).
+> **Verified against source 2026-12-25.**
+> - **Every path is under `/apps/memory`, not `/memory`.** `memory_router` is in `APP_ROUTERS`,
+>   which mount under `/apps` (`routing.py`); it is still runtime-owned
+>   (`ROUTE_OWNERSHIP_INVENTORY.md`: candidate). Corrected throughout.
+> - **Sections 1–7 are gone.** They described the legacy `/bridge/*` API. The app retired its
+>   bridge domain (aindy-apps-monolith #185, "moving its real work to apps/memory"), and the
+>   `AINDY/memoryevents/` / `memorytraces/` directories they mentioned no longer exist. Read the
+>   old text in git history if you need it. The memory tables they named are still runtime-owned
+>   (`memory_nodes`, `memory_links`, in `memory_persistence.py`).
+> - **§11 (metrics) and §12 (traces) moved to the app** on 2026-06-06 and are no longer served
+>   here; kept below, marked, as a pointer.
+> - Measured against `AINDY/route_inventory.json`: all 22 served `/apps/memory` routes are
+>   documented below.
+> - The recall score has an `impact_bonus` term the endpoints' own `formula` field omits
+>   (`MEMORY-FORMULA-DRIFT-1`).
 
-## 1. Overview
-
-### Current Behavior
-- Canonical architecture reference: `docs/runtime/MEMORY_BRIDGE.md`.
-- The legacy Memory Bridge `/bridge/*` API is implemented in `apps/bridge/routes/bridge_router.py` _(app-owned, aindy-apps-monolith)_; its persistence layer is runtime-owned in `AINDY/memory/memory_persistence.py`.
-- Database tables involved:
-- `memory_nodes`
-- `memory_links`
-- File-based traces exist in:
-- `AINDY/memoryevents/`
-- `AINDY/memorytraces/`
-- The file-based traces are not directly referenced by the Memory Bridge API code; they are separate artifacts.
-
-### Policy Requirements
-- Memory Bridge remains a security boundary for symbolic memory persistence.
-
-## 2. Endpoints
-
-### `POST /bridge/nodes`
-- Request body: `NodeCreateRequest` (inline Pydantic model in `apps/bridge/routes/bridge_router.py`)
-- Required fields:
-- `content: str`
-- Optional fields:
-- `tags: List[str]` (default `[]`)
-- `node_type: str` (default `"generic"`)
-- `extra: dict` (default `{}`)
-- `permission: TracePermission` (optional, ignored)
-- HMAC requirement: deprecated; JWT is the write guard.
-- Response: `NodeResponse` with `id`, `content`, `tags`, `node_type`, `extra`.
-- Error conditions:
-- Other DB or validation errors are not explicitly handled.
-
-### `GET /bridge/nodes`
-- Request body: none.
-- Query params:
-- `tag` (list of strings)
-- `mode` (`OR` default)
-- `limit` (default 100)
-- HMAC requirement: none (read-only).
-- Response: `NodeSearchResponse` with `nodes: [NodeResponse]`.
-- Error conditions: not explicitly defined.
-
-### `POST /bridge/link`
-- Request body: `LinkCreateRequest` (inline Pydantic model in `apps/bridge/routes/bridge_router.py`)
-- Required fields:
-- `source_id: str`
-- `target_id: str`
-- Optional fields:
-- `link_type: str` (default `"related"`)
-- `permission: TracePermission` (optional, ignored)
-- HMAC requirement: deprecated; JWT is the write guard.
-- Response: `LinkResponse` with `id`, `source_node_id`, `target_node_id`, `link_type`, `strength`, `created_at`.
-- Error conditions:
-- Duplicate link or missing nodes can raise `ValueError` in `AINDY/memory/memory_persistence.py` but are not explicitly translated into HTTP errors.
-
-### `POST /bridge/user_event`
-- Request body: `UserEvent` (inline Pydantic model)
-- Required fields: `user`, `origin`
-- Optional fields: `timestamp`
-- HMAC requirement: none.
-- TTL behavior: not applicable.
-- Response: `{ "status": "logged", "user": str, "origin": str, "timestamp": str }`
-- Error conditions: not explicitly defined.
-
-### Endpoint Model Map (Reference)
-| Endpoint | Request Model | Response Model |
-|---|---|---|
-| `POST /bridge/nodes` | `NodeCreateRequest` (`apps/bridge/routes/bridge_router.py`); `permission` optional and ignored | `NodeResponse` (`apps/bridge/routes/bridge_router.py`) |
-| `GET /bridge/nodes` | None | `NodeSearchResponse` (`apps/bridge/routes/bridge_router.py`) |
-| `POST /bridge/link` | `LinkCreateRequest` (`apps/bridge/routes/bridge_router.py`); `permission` optional and ignored | `LinkResponse` (`apps/bridge/routes/bridge_router.py`) |
-| `POST /bridge/user_event` | `UserEvent` (`apps/bridge/routes/bridge_router.py`) | Inline dict response |
-
-## 3. Permission Model
-
-### Current Implementation
-- HMAC signature validation is no longer enforced on bridge write routes.
-- JWT (`Depends(get_current_user)`) is the write guard.
-- `permission: TracePermission` is accepted but ignored for backward compatibility.
-
-### Policy Requirements
-- No mutation endpoints without JWT validation.
-- Any change to permission model requires:
-- Update to `docs/governance/INVARIANTS.md` _(runtime half; app-domain invariants in aindy-apps-monolith)_.
-- Human approval.
-- Errors must conform to `docs/governance/ERROR_HANDLING_POLICY.md`.
-
-## 4. Data Integrity Rules
-
-### Current Implementation
-- Uniqueness constraint on `memory_links` (`source_node_id`, `target_node_id`, `link_type`) exists at DB level (via migrations and `MemoryLinkModel` indexes).
-- Referential integrity enforced via foreign keys in migrations (`memory_links` → `memory_nodes`).
-- Duplicate handling: DB will reject duplicates; `MemoryNodeDAO.create_link` does not catch uniqueness violations.
-
-### Policy Requirements
-- Uniqueness and FK constraints must not be removed without approval.
-
-## 5. Failure Handling
-
-### Current Implementation
-- Invalid permission: ignored (JWT governs access).
-- Duplicate link: results in DB error if unique index is enforced; no explicit HTTP mapping.
-- DB failure during node or link creation: `MemoryNodeDAO` rolls back and re-raises; route does not explicitly convert to HTTP error.
-
-### Policy Requirements
-- All mutation failures must return JSON error responses per `docs/governance/ERROR_HANDLING_POLICY.md`.
-
-## 6. Policy Requirements
-- No mutation endpoints without JWT validation.
-- Any change to permission model requires:
-- Update to `docs/governance/INVARIANTS.md` _(runtime half; app-domain invariants in aindy-apps-monolith)_.
-- Human approval.
-- Response errors must follow `docs/governance/ERROR_HANDLING_POLICY.md`.
-
-## 7. Known Risks
-- Secret rotation is not documented in code.
-- No rate limiting in `apps/bridge/routes/bridge_router.py`.
-- TTL validation is the only replay defense; short TTLs reduce risk but are not enforced by policy in code.
-- File-system trace desynchronization risk: `AINDY/memoryevents/` and `AINDY/memorytraces/` are not automatically updated by API writes.
+**Policy carried over from the retired sections:** no mutation endpoint without JWT; mutation
+failures return JSON errors per `docs/governance/ERROR_HANDLING_POLICY.md`; a change to the
+permission model updates `docs/governance/INVARIANTS.md` and needs human approval; the
+uniqueness and FK constraints on `memory_links` are not removed without approval.
 
 ---
 
-## 8. Memory Router — Phase 2 Endpoints (`/memory/*`)
+## 8. Memory Router — Phase 2 Endpoints (`/apps/memory/*`)
 
 Added in Memory Bridge Phase 2 (2026-03-18). Authentication: JWT Bearer (`Depends(get_current_user)`). Defined in `AINDY/routes/memory_router.py`. DAO: `AINDY/db/dao/memory_node_dao.py`.
 
-### `POST /memory/nodes` (status 201)
+### `POST /apps/memory/nodes` (status 201)
 - Auth: JWT required.
 - Request body: `CreateNodeRequest`
   - `content: str` (required)
@@ -150,26 +46,26 @@ Added in Memory Bridge Phase 2 (2026-03-18). Authentication: JWT Bearer (`Depend
   - `tags: Optional[List[str]]` (default `[]`)
   - `node_type: Optional[Literal["decision", "outcome", "insight", "relationship"]]` (default `None`)
   - `extra: Optional[dict]` (default `{}`)
-- Behavior: calls `MemoryNodeDAO.save()`, which persists the node immediately with `embedding_status` and enqueues asynchronous embedding generation. Returns node dict.
+- Behavior: dispatches `sys.v1.memory.write` (ROUTE-EFFECT-BYPASS-1, DEC-142: no memory route bypasses the dispatcher), so the write gets capability, tenant, quota and EXACTLY_ONCE effect-ledger handling. The node is persisted with `embedding_status` and embedding is generated asynchronously. Returns node dict.
 - Response: node dict with `id`, `content`, `tags`, `node_type`, `source`, `user_id`, `extra`, `created_at`, `updated_at`.
 
-### `GET /memory/nodes/{node_id}`
+### `GET /apps/memory/nodes/{node_id}`
 - Auth: JWT required.
 - Path param: `node_id` (UUID string).
 - Response: node dict or 404.
 
-### `GET /memory/nodes/{node_id}/links`
+### `GET /apps/memory/nodes/{node_id}/links`
 - Auth: JWT required.
 - Query params: `direction` (`in` | `out` | `both`, default `both`).
 - Response: `{"nodes": [...]}` — neighbors of the given node.
 - Error: 404 if node not found; 422 if direction invalid.
 
-### `GET /memory/nodes`
+### `GET /apps/memory/nodes`
 - Auth: JWT required.
 - Query params: `tags` (comma-separated string), `mode` (`AND` | `OR`, default `AND`), `limit` (default 50).
 - Response: `{"nodes": [...]}` — tag-filtered flat list (unranked).
 
-### `POST /memory/links` (status 201)
+### `POST /apps/memory/links` (status 201)
 - Auth: JWT required.
 - Request body: `CreateLinkRequest`
   - `source_id: str` (required)
@@ -177,7 +73,7 @@ Added in Memory Bridge Phase 2 (2026-03-18). Authentication: JWT Bearer (`Depend
   - `link_type: Optional[str]` (default `"related"`)
 - Response: link dict or 422 on validation failure.
 
-### `POST /memory/nodes/search`
+### `POST /apps/memory/nodes/search`
 - Auth: JWT required.
 - Request body: `SimilaritySearchRequest`
   - `query: str` (required)
@@ -187,7 +83,7 @@ Added in Memory Bridge Phase 2 (2026-03-18). Authentication: JWT Bearer (`Depend
 - Behavior: generates query embedding via `generate_query_embedding(body.query)`, calls `MemoryNodeDAO.find_similar()` using pgvector `<=>` cosine distance. Filters NULL embeddings, user_id, node_type.
 - Response: `{"query": str, "results": [...], "count": int}`. Each result includes `similarity` and `distance` fields.
 
-### `POST /memory/recall`
+### `POST /apps/memory/recall`
 - Auth: JWT required.
 - Request body: `RecallRequest`
   - `query: Optional[str]`
@@ -197,7 +93,7 @@ Added in Memory Bridge Phase 2 (2026-03-18). Authentication: JWT Bearer (`Depend
 - Validation: at least one of `query` or `tags` must be provided; returns 400 otherwise.
 - Behavior: routes recall through `MemoryOrchestrator.get_context()` which delegates to `MemoryNodeDAO.recall()`. Combines semantic path (via `find_similar()`) and tag path (via `get_by_tags()`), deduplicates, scores by resonance formula, and enforces token budgets.
 - Response: `{"query", "tags", "results", "count", "scoring_version": "v2", "formula": {...}}`.
-- Each result includes: `resonance_score`, `semantic_score`, `graph_score`, `recency_score`, `success_rate`, `usage_frequency`, `adaptive_weight`, `tag_score`.
+- Each result includes: `resonance_score`, `semantic_score`, `graph_score`, `recency_score`, `success_rate`, `usage_frequency`, `adaptive_weight`, `tag_score`, `impact_score`, `impact_bonus`.
 
 ### Resonance Scoring Formula (v2)
 ```
@@ -206,6 +102,8 @@ resonance = (semantic * 0.40)
           + (recency * 0.15)
           + (success_rate * 0.20)
           + (usage_frequency * 0.10)
+          + impact_bonus             # min(1, impact_score / 5) * 0.15 — not in the
+                                     # response's `formula` field (MEMORY-FORMULA-DRIFT-1)
 
 resonance = min(1.0, resonance * adaptive_weight)
 resonance = min(1.0, resonance + (tag_match * 0.1))
@@ -214,11 +112,11 @@ recency   = exp(-age_days / 30.0)   # half-life: 30 days
 tag_match = |node_tags ∩ query_tags| / |query_tags|
 ```
 
-## 9. Memory Router — v3 Endpoints (`/memory/*`)
+## 9. Memory Router — v3 Endpoints (`/apps/memory/*`)
 
 Added in Memory Bridge v3 (2026-03-18). Authentication: JWT Bearer (`Depends(get_current_user)`).
 
-### `PUT /memory/nodes/{node_id}`
+### `PUT /apps/memory/nodes/{node_id}`
 - Auth: JWT required.
 - Request body: `UpdateNodeRequest`
   - `content: Optional[str]`
@@ -228,17 +126,17 @@ Added in Memory Bridge v3 (2026-03-18). Authentication: JWT Bearer (`Depends(get
 - Behavior: updates a memory node and records previous values in `memory_node_history` when changes occur.
 - Response: node dict.
 
-### `GET /memory/nodes/{node_id}/history`
+### `GET /apps/memory/nodes/{node_id}/history`
 - Auth: JWT required.
 - Query params: `limit` (int, default 20)
 - Response: `{ "node_id": str, "history": [...], "count": int }`
 
-### `GET /memory/nodes/{node_id}/traverse`
+### `GET /apps/memory/nodes/{node_id}/traverse`
 - Auth: JWT required.
 - Query params: `max_depth` (default 3, capped at 5), `link_type` (optional), `min_strength` (default 0.0)
 - Response: traversal dict with `chain`, `nodes_visited`, `narrative`
 
-### `POST /memory/nodes/expand`
+### `POST /apps/memory/nodes/expand`
 - Auth: JWT required.
 - Request body: `ExpandRequest`
   - `node_ids: List[str]` (max 10)
@@ -247,7 +145,7 @@ Added in Memory Bridge v3 (2026-03-18). Authentication: JWT Bearer (`Depends(get
   - `limit_per_node: int` (default 3)
 - Response: `{ original_node_ids, expanded_nodes, expansion_count, expansion_map }`
 
-### `POST /memory/recall/v3`
+### `POST /apps/memory/recall/v3`
 - Auth: JWT required.
 - Request body: `RecallV3Request`
   - `query: Optional[str]`
@@ -256,9 +154,9 @@ Added in Memory Bridge v3 (2026-03-18). Authentication: JWT Bearer (`Depends(get
   - `node_type: Optional[Literal[...]]`
   - `expand_results: Optional[bool]`
 - Behavior: when `expand_results=true`, returns results plus expanded context.
-- Response includes the same `scoring_version` and `formula` metadata as `/memory/recall`.
+- Response includes the same `scoring_version` and `formula` metadata as `/apps/memory/recall`.
 
-### `POST /memory/nodes/{node_id}/feedback`
+### `POST /apps/memory/nodes/{node_id}/feedback`
 - Auth: JWT required.
 - Request body: `FeedbackRequest`
   - `outcome: "success" | "failure" | "neutral"`
@@ -267,12 +165,12 @@ Added in Memory Bridge v3 (2026-03-18). Authentication: JWT Bearer (`Depends(get
 - Response: outcome summary with counts, adaptive weight, success rate.
 - Errors: 404 if node not found; 422 on invalid outcome.
 
-### `GET /memory/nodes/{node_id}/performance`
+### `GET /apps/memory/nodes/{node_id}/performance`
 - Auth: JWT required.
 - Response: performance metrics for the node (success/failure counts, usage, success rate, adaptive weight, graph connectivity).
 - Errors: 404 if node not found.
 
-### `POST /memory/suggest`
+### `POST /apps/memory/suggest`
 - Auth: JWT required.
 - Request body: `SuggestRequest`
   - `query: Optional[str]`
@@ -282,11 +180,11 @@ Added in Memory Bridge v3 (2026-03-18). Authentication: JWT Bearer (`Depends(get
 - Behavior: returns suggestions based on high-performing past memories.
 - Errors: 400 if neither `query` nor `tags` provided.
 
-## 10. Memory Router — v5 Phase 3 Endpoints (`/memory/*`)
+## 10. Memory Router — v5 Phase 3 Endpoints (`/apps/memory/*`)
 
 Added in Memory Bridge v5 Phase 3 (2026-03-19). Authentication: JWT Bearer (`Depends(get_current_user)`).
 
-### `POST /memory/federated/recall`
+### `POST /apps/memory/federated/recall`
 - Auth: JWT required.
 - Request body: `FederatedRecallRequest`
   - `query: Optional[str]`
@@ -296,68 +194,74 @@ Added in Memory Bridge v5 Phase 3 (2026-03-19). Authentication: JWT Bearer (`Dep
 - Validation: at least one of `query` or `tags` required; 400 otherwise.
 - Response: merged, ranked results across requested agents, plus per-agent grouping.
 
-### `GET /memory/agents`
+### `GET /apps/memory/agents`
 - Auth: JWT required.
 - Response: list of active agents with per-user memory stats (total/shared/private).
 
-### `GET /memory/agents/{namespace}/recall`
+### `GET /apps/memory/agents/{namespace}/recall`
 - Auth: JWT required.
 - Query params: `query` (optional), `limit` (default 5).
 - Response: shared memories for the specified agent namespace.
 
-### `POST /memory/nodes/{node_id}/share`
+### `POST /apps/memory/nodes/{node_id}/share`
 - Auth: JWT required.
 - Behavior: flips `is_shared=True` (one-way). Once shared, node is visible to all agents.
 - Response: `{ node_id, is_shared, source_agent, message }`.
 
-## 11. Memory Router ? v5 Phase 4 Metrics Endpoints (`/memory/*`)
+## 11. Metrics endpoints — moved to the app (2026-06-06)
+
+> **Not served by the runtime.** `memory_metrics_router` was extracted to `aindy-apps-monolith`
+> (`apps/memory/routes/memory_metrics_router.py`). The list below is the pre-extraction shape.
 
 Added in Memory Bridge v5 Phase 4 (2026-03-21). Authentication: JWT Bearer (`Depends(get_current_user)`).
 
-### `GET /memory/metrics`
+### `GET /apps/memory/metrics`
 - Auth: JWT required.
 - Response: summary impact metrics `{avg_impact_score, positive_impact_rate, zero_impact_rate, negative_impact_rate, total_runs}`.
 
-### `GET /memory/metrics/detail`
+### `GET /apps/memory/metrics/detail`
 - Auth: JWT required.
 - Response: list of recent runs with `impact_score`, `memory_count`, `avg_similarity`, `task_type`, `created_at`.
 
-### `GET /memory/metrics/dashboard`
+### `GET /apps/memory/metrics/dashboard`
 - Auth: JWT required.
 - Response: `{summary, recent_runs, insights}` for lightweight dashboard rendering.
 
-## 12. Memory Router ? v5 Phase 5 Trace Endpoints (`/memory/*`)
+## 12. Trace endpoints — moved to the app (2026-06-06)
+
+> **Not served by the runtime.** `memory_trace_router` was extracted to `aindy-apps-monolith`
+> (`apps/memory/routes/memory_trace_router.py`). The list below is the pre-extraction shape.
 
 Added in Memory Bridge v5 Phase 5 (2026-03-21). Authentication: JWT Bearer (`Depends(get_current_user)`).
 
-### `POST /memory/traces`
+### `POST /apps/memory/traces`
 - Auth: JWT required.
 - Request body: `{title?, description?, source?, extra?}`
 - Response: trace metadata with `id`.
 
-### `POST /memory/traces/{trace_id}/append`
+### `POST /apps/memory/traces/{trace_id}/append`
 - Auth: JWT required.
 - Request body: `{node_id, position?}`
 - Response: appended trace node record.
 
-### `GET /memory/traces`
+### `GET /apps/memory/traces`
 - Auth: JWT required.
 - Response: `{traces: [...], count}`.
 
-### `GET /memory/traces/{trace_id}`
+### `GET /apps/memory/traces/{trace_id}`
 - Auth: JWT required.
 - Response: trace metadata.
 
-### `GET /memory/traces/{trace_id}/nodes`
+### `GET /apps/memory/traces/{trace_id}/nodes`
 - Auth: JWT required.
 - Query params: `limit` (default 200), `include_nodes` (default false)
 - Response: `{trace_id, nodes, count}` with ordered nodes.
 
-## 13. Memory Router - Execution (`/memory/*`)
+## 13. Memory Router - Execution (`/apps/memory/*`)
 
 Added in Memory Bridge v5 Phase 6 (2026-03-21). Authentication: JWT Bearer (`Depends(get_current_user)`).
 
-### `POST /memory/execute`
+### `POST /apps/memory/execute`
 - Auth: JWT required.
 - Request body: `ExecutionLoopRequest {workflow, input, session_tags?, recall_before?, remember_after?, auto_feedback?}`
 - Execution path: canonical flow/orchestrator-backed execution path
@@ -368,11 +272,11 @@ Added in Memory Bridge v5 Phase 6 (2026-03-21). Authentication: JWT Bearer (`Dep
   - `next_action`
   - `trace_id`
 
-### `POST /memory/execute/complete`
+### `POST /apps/memory/execute/complete`
 - Status: deprecated compatibility path
 - Not part of the current canonical execution contract
 
-### `POST /memory/nodus/execute`
+### `POST /apps/memory/nodus/execute`
 - Auth: JWT required.
 - Request body: `NodusTaskRequest {task_name, task_code, session_tags?, context?, allowed_operations?, execution_id?, capability_token?}`
 - Security model:
@@ -390,13 +294,13 @@ Added in Memory Bridge v5 Phase 6 (2026-03-21). Authentication: JWT Bearer (`Dep
 ### Endpoint Model Map (Phase 2 additions)
 | Endpoint | Request Model | Response |
 |---|---|---|
-| `POST /memory/nodes` | `CreateNodeRequest` (`routes/memory_router.py`) | node dict |
-| `GET /memory/nodes/{id}` | none | node dict or 404 |
-| `GET /memory/nodes/{id}/links` | none | `{"nodes": [...]}` |
-| `GET /memory/nodes` | query params | `{"nodes": [...]}` |
-| `POST /memory/links` | `CreateLinkRequest` | link dict |
-| `POST /memory/nodes/search` | `SimilaritySearchRequest` | `{"query", "results", "count"}` |
-| `POST /memory/recall` | `RecallRequest` | `{"query", "tags", "results", "count", "scoring_version", "formula"}` |
-| `POST /memory/nodes/{node_id}/feedback` | `FeedbackRequest` | outcome + counts + weight |
-| `GET /memory/nodes/{node_id}/performance` | None | performance metrics |
-| `POST /memory/suggest` | `SuggestRequest` | suggestions list |
+| `POST /apps/memory/nodes` | `CreateNodeRequest` (`routes/memory_router.py`) | node dict |
+| `GET /apps/memory/nodes/{id}` | none | node dict or 404 |
+| `GET /apps/memory/nodes/{id}/links` | none | `{"nodes": [...]}` |
+| `GET /apps/memory/nodes` | query params | `{"nodes": [...]}` |
+| `POST /apps/memory/links` | `CreateLinkRequest` | link dict |
+| `POST /apps/memory/nodes/search` | `SimilaritySearchRequest` | `{"query", "results", "count"}` |
+| `POST /apps/memory/recall` | `RecallRequest` | `{"query", "tags", "results", "count", "scoring_version", "formula"}` |
+| `POST /apps/memory/nodes/{node_id}/feedback` | `FeedbackRequest` | outcome + counts + weight |
+| `GET /apps/memory/nodes/{node_id}/performance` | None | performance metrics |
+| `POST /apps/memory/suggest` | `SuggestRequest` | suggestions list |
