@@ -18155,6 +18155,11 @@ that do not exist, a `username` login field, a `GET /apps/memory/search` route.
 `CROSS_REPO_COMPATIBILITY.md` §"aindy-sdk Dependencies" repeats the old surface list and the
 `>= 1.0, < 2.0` window. It is not yet re-verified.
 
+*Update 2026-12-26:* `CROSS_REPO_COMPATIBILITY.md` was re-verified and corrected (#1146). Its SDK
+surface table and window, the `/api/version` shape, and its stable-syscall table, now matched to
+the 15-entry `_STABLE_SYSCALLS`, are fixed. **Still open:** nothing compares either doc's table to
+the test. The fix shape below stands, and it now covers two hand copies.
+
 **Fix shape.** Add a unit test that parses the doc's syscall table and asserts it equals
 `_STABLE_SYSCALLS`, as `test_decision_log_integrity.py` does for the DEC index. Or drop the table
 and point at the test.

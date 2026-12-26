@@ -1,6 +1,6 @@
 ---
 title: "Cross-Repo Compatibility"
-last_verified: "2026-08-05"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -9,6 +9,17 @@ owner: "platform-team"
 
 Defines the compatibility obligations that `aindy-runtime` must satisfy before
 a release reaches `aindy-sdk` or `aindy-ui-kit` consumers.
+
+> **Re-verified 2026-12-26** against `version_router.py`, `test_cross_repo_compatibility.py`,
+> `aindy-sdk` 1.2.1 and `aindy-ui-kit`. Corrected inline:
+> - **The `/api/version` shape (§1).** It is a bare body. There is no `status`/`data`
+>   envelope and no `system` key.
+> - **The stable-syscall table (§2).** It now matches the 15-entry `_STABLE_SYSCALLS`.
+> - **The login contract (§4).** `is_admin` is a JWT claim.
+> - **The SDK surface list and compatibility window.** This was SDK-CONTRACT-SYNC-1's open half.
+> - **The SPA boot-mode row.** It is unwired (UI-BOOT-MODE-UNWIRED-1).
+> - **The changelog step** in the breaking-change policy.
+> - **The watcher routes (§3)** need the app (WATCHER-FLOW-OWNERSHIP-1).
 
 Companion documents:
 - `RELEASE_GATES.md` — gate policy (when to block a release)
@@ -23,52 +34,58 @@ These obligations apply to every release regardless of risk class.
 
 ### 1. Version Envelope Shape
 
-`GET /api/version` must return the declared envelope shape:
+`GET /api/version` must return the declared shape. *Corrected 2026-12-26:* this showed a
+`{"status": "ok", "data": {…}}` envelope with `data.version` and `data.system.runtime.boot_mode`.
+The route returns a **bare body** (`VersionResponse`, `return_result=True`) with no envelope,
+no `version`, and no `system`:
 
 ```json
 {
-  "status": "ok",
-  "data": {
-    "version": "<semver>",
-    "api_version": "<N.N>",
-    "compatibility": {
-      "breaking_change_policy": "<non-empty>",
-      "min_client_version": "<semver>",
-      "runtime_package": {"name": "aindy-runtime", "version": "<semver>"}
-    },
-    "system": {
-      "runtime": {
-        "boot_mode": "<non-empty>"
-      }
-    }
-  }
+  "api_version": "<N.N>",
+  "min_client_version": "<semver>",
+  "breaking_change_policy": "<non-empty>",
+  "changelog_url": null,
+  "compatibility": {
+    "runtime_package": {"name": "aindy-runtime", "version": "<semver>", "...": "..."},
+    "apps_repo_contract": {"recommended_runtime_requirement": ">=MAJOR.0,<MAJOR+1.0", "...": "..."},
+    "consumers": []
+  },
+  "public_contract": {"...": "..."},
+  "runtime": {"boot_mode": "<non-empty>", "...": "..."}
 }
 ```
 
-Consumers: `aindy-sdk` version checks, platform SPA `bootIdentity` / `PlatformHomeRedirect`.
+Consumers: `aindy-sdk` version checks. *(The platform SPA does not read it today —
+UI-BOOT-MODE-UNWIRED-1.)*
 
 **Test:** `tests/unit/test_cross_repo_compatibility.py::test_api_version_envelope_shape_stable_sdk`
 
 ### 2. Stable Syscall Names
 
-No stable syscall in `SYSCALL_REGISTRY` may be renamed or removed without a
-major version bump. Current stable syscalls (`stable=True`):
+No syscall in `_STABLE_SYSCALLS` may be renamed or removed without a major version bump.
+*Corrected 2026-12-26:* this table was a hand copy of the `stable=True` registry entries as of
+2026-08-05. The guarantee is the rename guard, `_STABLE_SYSCALLS`, which has 15 entries. Three of
+them are flagged experimental (`stable=False`) on purpose: the shape may change, but the name
+won't. Three registry-stable syscalls (`agent.cancel`, `.simulate`, `.undo`) are **not** in the
+guard; that is SYSCALL-STABILITY-2.
 
-| Syscall | Capability |
-|---|---|
-| `sys.v1.memory.read` | `memory.read` |
-| `sys.v1.memory.write` | `memory.write` |
-| `sys.v1.memory.delete` | `memory.delete` |
-| `sys.v1.memory.search` | `memory.read` |
-| `sys.v1.memory.tree` | `memory.read` |
-| `sys.v1.memory.trace` | `memory.read` |
-| `sys.v1.flow.run` | `flow.run` |
-| `sys.v1.flow.execute_intent` | `flow.execute` |
-| `sys.v1.event.emit` | `event.emit` |
-| `sys.v1.nodus.execute` | `nodus.execute` |
-| `sys.v1.job.submit` | `job.submit` |
-| `sys.v1.agent.execute` | `agent.execute` |
-| `sys.v1.observability.support_metrics` | `execution.read` |
+| Syscall | Capability | Registry `stable` |
+|---|---|---|
+| `sys.v1.memory.read` | `memory.read` | stable |
+| `sys.v1.memory.write` | `memory.write` | stable |
+| `sys.v1.memory.delete` | `memory.delete` | stable |
+| `sys.v1.memory.search` | `memory.read` | stable |
+| `sys.v1.memory.tree` | `memory.read` | **experimental** |
+| `sys.v1.memory.trace` | `memory.read` | **experimental** |
+| `sys.v1.memory.list` | `memory.read` | **experimental** |
+| `sys.v1.execution.get` | `execution.read` | stable |
+| `sys.v1.flow.run` | `flow.run` | stable |
+| `sys.v1.event.emit` | `event.emit` | stable |
+| `sys.v1.nodus.execute` | `nodus.execute` | stable |
+| `sys.v1.job.submit` | `job.submit` | stable |
+| `sys.v1.flow.execute_intent` | `flow.execute` | stable |
+| `sys.v1.agent.execute` | `agent.execute` | stable |
+| `sys.v1.observability.support_metrics` | `execution.read` | stable |
 
 *Corrected 2026-08-05: three syscalls were missing (`memory.delete`, `agent.execute`,
 `observability.support_metrics`) and `flow.execute_intent` was listed as `flow.run` — its
@@ -87,7 +104,9 @@ Consumers: `aindy-sdk` syscall dispatch, `aindy-apps` flow definitions.
 ### 3. Watcher Endpoint Path
 
 `POST /watcher/signals` and `GET /watcher/signals` must remain accessible with
-API-key authentication. These paths are hardcoded in `aindy-sdk`'s watcher client.
+API-key authentication. These paths are hardcoded in `aindy-sdk`'s watcher client. *Note
+2026-12-26:* both are runtime-owned routes, but they do their work through an app-registered flow
+and syscall, so a bare runtime answers 500 (WATCHER-FLOW-OWNERSHIP-1).
 
 Consumers: `aindy-sdk`.
 
@@ -100,7 +119,7 @@ It required `POST /auth/register` to return `access_token`. It does not, and mus
 
 | Endpoint | Contract |
 |---|---|
-| `POST /auth/login` | Returns an envelope unwrapping to an object with at least `access_token` and `is_admin`. **Unchanged.** |
+| `POST /auth/login` | Returns an envelope unwrapping to `{access_token, token_type}`. *Corrected 2026-12-26:* `is_admin` is **not** a body field. It is a claim inside the JWT (with `sub` and `email`), and ui-kit's `AuthContext` decodes it client-side. Removing the claim breaks `PlatformGuard`. |
 | `POST /auth/register` | Returns **HTTP 202** with `{"status": "verification_sent"}` and **no token**, whether or not the address already exists. A consumer must not destructure `access_token` from it. |
 
 The register change is a *security* contract, not an oversight: a response that differed
@@ -129,23 +148,27 @@ Consumers: `aindy-sdk` readiness polling, operator load balancers, platform SPA.
 
 ## aindy-sdk Dependencies
 
-The SDK requires these runtime surfaces to be stable:
+*Corrected 2026-12-26 (SDK-CONTRACT-SYNC-1).* The table here listed `/api/version`, `/health`,
+`/ready`, `/auth/login`, `/apps/memory/...` and `/apps/agent/runs/...` as SDK dependencies, and
+gave a `>= 1.0, < 2.0` window. Neither matches the SDK.
+
+`aindy-sdk` 1.2.1 calls exactly these runtime paths:
 
 | Surface | Path | Stability | Notes |
 |---|---|---|---|
-| Version metadata | `GET /api/version` | stable | `compatibility`, `system.runtime.boot_mode` |
-| Liveness check | `GET /health` | stable | `status` field |
-| Readiness check | `GET /ready` | stable | HTTP 200/503 semantics |
-| Auth tokens | `POST /auth/login` | stable | `access_token` in unwrapped response |
-| Watcher signal ingestion | `POST /watcher/signals` | stable | API-key auth |
-| Watcher signal read | `GET /watcher/signals` | stable | API-key auth |
-| Memory read | `GET /apps/memory/...` | conditionally stable | stable envelope shape |
-| Memory write | `POST /apps/memory/...` | conditionally stable | stable envelope shape |
-| Agent runs | `GET /apps/agent/runs/...` | experimental | may change |
+| Syscall dispatch | `POST /platform/syscall` | stable | every SDK memory/flow/event/execution call is a syscall |
+| Syscall catalog | `GET /platform/syscalls` | stable | |
+| Nodus | `POST /platform/nodus/run`, `/platform/nodus/upload`, `GET /platform/nodus/scripts` | experimental | |
+| Sandbox posture | `GET /health/sandbox` | experimental | |
+| Watcher signal ingestion | `POST /watcher/signals` | experimental | API-key auth; needs the app (WATCHER-FLOW-OWNERSHIP-1) |
 
-SDK compatibility window: `aindy-runtime >= 1.0, < 2.0` (PEP 440, declared in `/api/version`).
+The SDK sends a caller-supplied credential, as `X-Platform-Key` or as an `Authorization: Bearer` token; it never calls `/auth/login` itself. The syscall names
+it dispatches are the SDK-called entries in `_STABLE_SYSCALLS` (§2).
 
----
+**Compatibility window.** The SDK declares `aindy-runtime>=2.22.0` in its own `pyproject.toml`.
+The runtime advertises `compatibility.apps_repo_contract.recommended_runtime_requirement` =
+`>=MAJOR.0,<MAJOR+1.0` for its current major, so `>=2.0,<3.0` on 2.x. The `>= 1.0, < 2.0`
+quoted here dated from 1.x.
 
 ## aindy-ui-kit / Platform SPA Dependencies
 
@@ -154,8 +177,8 @@ The platform SPA (via `@aindy/ui-kit`) requires:
 | Surface | Notes |
 |---|---|
 | ROUTES table constants match served paths | Verified by `test_cross_repo_compatibility.py` |
-| `GET /api/version` → `data.system.runtime.boot_mode` | Used by `PlatformHomeRedirect` |
-| `POST /auth/login` → unwrapped `access_token`, `is_admin` | Used by `AuthContext` |
+| `GET /api/version` → `runtime.boot_mode` | *Corrected 2026-12-26:* the path was `data.system.runtime.boot_mode`, and **the SPA does not read it.** It mounts `SystemProvider skipBoot`, so `boot_mode` is always `"unknown"` (UI-BOOT-MODE-UNWIRED-1). |
+| `POST /auth/login` → unwrapped `access_token`; `is_admin` **claim** in the JWT | Used by `AuthContext` / `PlatformGuard` |
 | `GET /platform/*` | All platform operator endpoints in PLATFORM_ROUTERS |
 | `GET /apps/*` | App-layer endpoints in APP_ROUTERS |
 | SPA asset 404 discrimination | `/platform/assets/` must 404, not fall back to HTML |
@@ -193,7 +216,7 @@ A **breaking change** is any modification to a surface marked `stable` in
 
 Breaking changes require:
 1. A major version bump in `AINDY/_version.py`
-2. An explicit entry in `CHANGELOG.md`
+2. An explicit changelog entry: a `changelog.d/00-<PR>-<slug>.md` fragment (`00-` = an operator must read it before upgrading), folded into `CHANGELOG.md` at release by `scripts/assemble_changelog.py`. Never hand-edit `## Unreleased`. *(Corrected 2026-12-26.)*
 3. A `min_client_version` bump in `/api/version` compatibility metadata
 4. Advance notice in release notes before the change ships
 
