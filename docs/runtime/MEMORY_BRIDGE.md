@@ -1,11 +1,31 @@
 ---
 title: "Memory Bridge"
-last_verified: "2026-08-13"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
-﻿# Memory Bridge - Canonical Definition & Evolution Plan
+# Memory Bridge - Canonical Definition & Evolution Plan
+
+---
+
+> ## Re-verified 2026-12-25
+>
+> All 27 source files this document cites exist, and the 08-13 corrections below still hold.
+> What changed since:
+>
+> - **The legacy `/bridge/*` API is gone.** The app retired its bridge domain
+>   (aindy-apps-monolith #185), so Phase v1's "eliminate dual write paths (`bridge/*` vs
+>   `/memory/*`)" is **done**; the memory router is the only HTTP write path, and it dispatches
+>   `sys.v1.memory.write` (DEC-142).
+> - **Phase v1 is still Partial** for the other reasons: both `MemoryNodeDAO` classes still
+>   exist (`memory_persistence.py` and `db/dao/memory_node_dao.py`), and
+>   `MemoryNodeDAO.save_memory_node` (`memory_persistence.py`) has **zero callers**: dead, as
+>   §7 says.
+> - **Paths:** the memory routes are under `/apps/memory/…` (`MEMORY_BRIDGE_CONTRACT.md`), and
+>   the rippletrace status route is `/platform/observability/rippletrace/status`.
+> - The recall score has a sixth term, `impact_bonus`, which the endpoints' `formula` field
+>   omits (`MEMORY-FORMULA-DRIFT-1`).
 
 ---
 
@@ -87,7 +107,7 @@ Current implementation note:
   > *Naming, corrected 2026-08-13.* This said "RippleTrace". Per TECH_DEBT **RTR-7**, that name
   > was **deliberately dissolved into the `EventEdge` primitive** — the runtime half is closed and
   > the mechanism is real, but there is no RippleTrace component to point at. What survives is
-  > surface naming: a `GET /observability/rippletrace/status` route that proxies an *app-registered*
+  > surface naming: a `GET /platform/observability/rippletrace/status` route that proxies an *app-registered*
   > health check and reports `"rippletrace health check not registered"` on a bare runtime.
 
 ---
@@ -277,7 +297,7 @@ It is NOT:
 
 * Remove legacy DAO (`memory.memory_persistence.MemoryNodeDAO`)
 * Standardize all operations on `db/dao/memory_node_dao.py`
-* Eliminate dual write paths (`bridge/*` vs `/memory/*`)
+* ~~Eliminate dual write paths (`bridge/*` vs `/memory/*`)~~ — done: the app retired `/bridge/*` (2026-12-25 check)
 * Normalize schema:
 
   * `node_type` (nullable vs default)
@@ -398,7 +418,7 @@ It is NOT:
 
 * Implemented `runtime/memory_loop.py`
 * Enforced `recall -> execute -> capture -> feedback`
-* Routed `/memory/execute` and workflow handlers via execution registry
+* Routed `/apps/memory/execute` and workflow handlers via execution registry
 
 **Outcome:**
 
