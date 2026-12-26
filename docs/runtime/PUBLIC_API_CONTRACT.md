@@ -7,13 +7,12 @@ owner: "platform-team"
 ---
 # Runtime Public API Contract
 
-> **Measured 2026-12-25 against `aindy-apps-monolith` `81c76c9` (the app on 2.46.0).** Every
-> module listed below exists. But **the lists do not describe the app:** its production code
-> imports 24 `AINDY.*` modules that are on neither list (see **Undeclared App Imports**), and
-> all 38 transitional entries are still imported, so none has been retired since this document
-> was written. Only the `AINDY.platform_layer.*` half is checked by anything
-> (`test_platform_layer_boundary.py` pins it to `platform_layer.__all__`); nothing in either
-> repo checks what the app imports. Filed as `API-CONTRACT-UNENFORCED-1`.
+> **Measured 2026-12-25 against `aindy-apps-monolith` `81c76c9` (the app on 2.46.0), then
+> classified (DEC-152).** The app's production code imported 24 `AINDY.*` modules on neither
+> list. Five that were built for the app are now public; the other 19 are transitional. All 38
+> older transitional entries were still imported; none has been retired since 2026-05. Nothing in
+> either repo yet checks what the app imports; that guard is the open half of
+> `API-CONTRACT-UNENFORCED-1`.
 
 
 This document is the authoritative import contract between the runtime in
@@ -69,7 +68,7 @@ now be taken from [Cross-Repo Compatibility](../governance/CROSS_REPO_COMPATIBIL
 |---|---|
 | the `AINDY.platform_layer.*` entries match `platform_layer.__all__` / `PUBLIC_MODULES` | `tests/unit/test_platform_layer_boundary.py` (runtime) |
 | runtime code does not import `apps.*` | the app's `tests/unit/test_import_boundaries.py` (walks the installed `AINDY/` tree) |
-| apps import only listed modules | **none** — 24 undeclared imports accumulated without a failure |
+| apps import only listed modules | **none** — 24 undeclared imports accumulated without a failure (`API-CONTRACT-UNENFORCED-1`) |
 
 **Listing a package does not list its submodules.** The lists name `AINDY.utils` and
 `AINDY.utils.uuid_utils` separately, so a listed package covers only what it exports;
@@ -78,6 +77,7 @@ and needs its own line.
 
 ## Public Runtime API Modules
 
+- `AINDY.agents.runtime_api`
 - `AINDY.agents.tool_registry`
 - `AINDY.agents.tool_syscalls`
 - `AINDY.config`
@@ -94,15 +94,19 @@ and needs its own line.
 - `AINDY.platform_layer.async_job_service`
 - `AINDY.platform_layer.bootstrap_contract`
 - `AINDY.platform_layer.bootstrap_graph`
+- `AINDY.platform_layer.connector_service`
 - `AINDY.platform_layer.deepseek_client`
 - `AINDY.platform_layer.deployment_contract`
 - `AINDY.platform_layer.domain_health`
+- `AINDY.platform_layer.email_channel`
 - `AINDY.platform_layer.event_service`
 - `AINDY.platform_layer.event_trace_service`
 - `AINDY.platform_layer.external_call_service`
+- `AINDY.platform_layer.llm_client`
 - `AINDY.platform_layer.memory_runtime`
 - `AINDY.platform_layer.metrics`
 - `AINDY.platform_layer.openai_client`
+- `AINDY.platform_layer.provider_keys`
 - `AINDY.platform_layer.rate_limiter`
 - `AINDY.platform_layer.registry`
 - `AINDY.platform_layer.response_adapters`
@@ -129,7 +133,7 @@ This includes:
 - `AINDY.memory.*` other than the promoted public modules above
 - `AINDY.runtime.*` other than `AINDY.runtime.flow_engine`,
   `AINDY.runtime.flow_helpers`, and `AINDY.runtime.memory`
-- `AINDY.agents.*` other than `AINDY.agents.tool_registry` and
+- `AINDY.agents.*` other than `AINDY.agents.runtime_api`, `AINDY.agents.tool_registry` and
   `AINDY.agents.tool_syscalls`
 - `AINDY.routes.*`
 - `AINDY.db.dao.*`
@@ -138,22 +142,30 @@ This includes:
 
 ## Transitional App Imports To Remove Or Replace
 
+*(19 added 2026-12-25 by DEC-152; the last seven are imported by the app's `scripts/` and
+`alembic/`, not `apps/`.)*
+
 - `AINDY.agents.agent_coordinator`
 - `AINDY.agents.agent_runtime`
 - `AINDY.agents.agent_tools`
 - `AINDY.agents.autonomous_controller`
 - `AINDY.agents.capability_service`
+- `AINDY.agents.step_references`
 - `AINDY.agents.stuck_run_service`
+- `AINDY.core.agent_continuation`
 - `AINDY.core.execution_dispatcher`
 - `AINDY.core.execution_gate`
 - `AINDY.core.execution_helper`
 - `AINDY.core.execution_signal_helper`
 - `AINDY.core.execution_unit_service`
+- `AINDY.core.next_action`
 - `AINDY.core.observability_events`
 - `AINDY.core.resume_watchdog`
 - `AINDY.core.system_event_service`
 - `AINDY.core.system_event_types`
+- `AINDY.db.base`
 - `AINDY.db.dao.memory_node_dao`
+- `AINDY.db.dao.memory_trace_dao`
 - `AINDY.db.models.agent_event`
 - `AINDY.db.models.agent_run`
 - `AINDY.db.models.background_task_lease`
@@ -164,54 +176,46 @@ This includes:
 - `AINDY.db.models.user`
 - `AINDY.db.models.user_identity`
 - `AINDY.db.models.waiting_flow_run`
+- `AINDY.kernel`
 - `AINDY.kernel.event_bus`
 - `AINDY.kernel.scheduler_engine`
+- `AINDY.main`
+- `AINDY.memory`
 - `AINDY.memory.bridge`
+- `AINDY.memory.embedding_service`
 - `AINDY.memory.memory_helpers`
 - `AINDY.memory.memory_persistence`
 - `AINDY.memory.memory_scoring_service`
+- `AINDY.platform_layer`
+- `AINDY.platform_layer.mcp_server`
 - `AINDY.routes.db_verify_router`
 - `AINDY.routes.watcher_router`
 - `AINDY.runtime`
 - `AINDY.runtime.execution_registry`
+- `AINDY.runtime.flow_definitions_engine`
+- `AINDY.runtime.flow_definitions_memory`
+- `AINDY.runtime.flow_definitions_observability`
+- `AINDY.runtime.memory.metrics_store`
 - `AINDY.runtime.memory_loop`
 - `AINDY.runtime.nodus_execution_service`
+- `AINDY.runtime.nodus_workflow_registry`
+- `AINDY.startup`
+- `AINDY.utils.normalize_encoding`
+- `AINDY.utils.sanitize_text`
 
-## Undeclared App Imports
+## Classification record (DEC-152, 2026-12-25)
 
-*(Measured 2026-12-25 by an AST walk of every `import AINDY…` / `from AINDY… import` in the app
-repo, excluding tests. Not classified: deciding which of these are public and which are
-transitional is a contract decision, not a correction.)*
+The 24 imports the measurement found were classified in `DEC-152`:
 
-**From app code (`apps/`), 17:**
+- **Public (5), built for the app:** `AINDY.agents.runtime_api` (the route-facing agent API),
+  `AINDY.platform_layer.connector_service` (FR-1), `AINDY.platform_layer.email_channel` (FR-6),
+  `AINDY.platform_layer.provider_keys` (FR-59), `AINDY.platform_layer.llm_client`. The four
+  `platform_layer` ones are also in `platform_layer.__all__`, which the boundary test pins.
+- **Transitional (19):** the other 12 from `apps/`, and 7 from the app's tooling (`AINDY.main`,
+  `AINDY.startup`, `AINDY.db.base`, `AINDY.memory`, `AINDY.kernel`, `AINDY.platform_layer`,
+  `AINDY.platform_layer.mcp_server`).
 
-| Module | Imported by (example) |
-|---|---|
-| `AINDY.agents.runtime_api` | `apps/agent/routes/agent_router.py` — the route-facing API built for exactly this caller |
-| `AINDY.agents.step_references` | `apps/agent/agents/runtime_extensions.py` |
-| `AINDY.core.agent_continuation` | `apps/agent/bootstrap.py` |
-| `AINDY.core.next_action` | `apps/agent/agents/runtime_extensions.py` |
-| `AINDY.db.dao.memory_trace_dao` | `apps/memory/routes/memory_trace_router.py` |
-| `AINDY.memory.embedding_service` | `apps/automation/services/owner_notices.py` (3 files) |
-| `AINDY.platform_layer.connector_service` | `apps/automation/services/automation_execution_service.py` |
-| `AINDY.platform_layer.email_channel` | `apps/automation/services/owner_notices.py` (5 files) |
-| `AINDY.platform_layer.llm_client` | `apps/_shared/provider_keys.py` (2 files) |
-| `AINDY.platform_layer.provider_keys` | `apps/_shared/provider_keys.py` |
-| `AINDY.runtime.flow_definitions_engine` | `apps/automation/flows/automation_flows.py` |
-| `AINDY.runtime.flow_definitions_memory` | `apps/automation/flows/automation_flows.py` |
-| `AINDY.runtime.flow_definitions_observability` | `apps/automation/flows/automation_flows.py` |
-| `AINDY.runtime.memory.metrics_store` | `apps/memory/routes/memory_metrics_router.py` |
-| `AINDY.runtime.nodus_workflow_registry` | `apps/_shared/nodus.py` |
-| `AINDY.utils.normalize_encoding` | `apps/search/services/seo_services.py` |
-| `AINDY.utils.sanitize_text` | `apps/search/services/seo_services.py` |
-
-Several were built *for* the app (`runtime_api`, `connector_service` — FR-1,
-`email_channel` — FR-6, `provider_keys` — FR-59) and were never added here.
-
-**From app tooling (`scripts/`, `alembic/`), 7:** `AINDY.main`, `AINDY.startup`, `AINDY.db.base`,
-`AINDY.memory`, `AINDY.kernel`, `AINDY.platform_layer` (the package),
-`AINDY.platform_layer.mcp_server`. Tooling that boots or inspects the runtime is a different
-kind of consumer; the contract does not say whether it applies to it.
+A public module's changes now belong in the changelog as API changes.
 
 ## Replacement Direction
 

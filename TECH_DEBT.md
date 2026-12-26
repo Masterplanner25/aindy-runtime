@@ -17919,7 +17919,8 @@ retired symbols — `retry_policy.py`'s module docstring (`flow_engine.py`, `MAX
 
 ## API-CONTRACT-UNENFORCED-1 — the app imports 24 runtime modules the import contract does not list, and nothing checks 🟠 P2 (found 2026-12-25, verifying `PUBLIC_API_CONTRACT.md`)
 
-**Status: OPEN.**
+**Status: OPEN — half (1) done 2026-12-25 (DEC-152): 5 promoted to public, 19 listed transitional.**
+Remaining: half (2), the app-side guard. Ask for it in the next release's `APP_HANDOFF`.
 
 `PUBLIC_API_CONTRACT.md` calls itself the authoritative list of `AINDY.*` modules apps may
 import: 39 public, 38 transitional "to remove or replace". Measured against the app at `81c76c9`
