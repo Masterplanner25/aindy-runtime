@@ -6182,6 +6182,11 @@ through idempotency (IDEM-10), the prerequisite for declaration-free continuatio
 
 **Status:** Owned by existing entries — **C2 (CLOSED 2026-05-24)** and **C3 (open, Phases 1–4)**.
 
+**Correction (2026-12-26, re-verifying `ECOSYSTEM_CAPABILITY_GAPS.md`).** The text below says the
+strong tier is "Linux-only". It is unreachable on every platform: no `aindy-sandbox-vm` launcher
+exists, and the runner fails closed without one. That gap is tracked as `SANDBOX-LAUNCHER-1`. C3's
+phases 0–5 shipped; one item, the non-Linux VM runner, is still deferred.
+
 The ecosystem audit flagged sandboxing as a leading P0 gap; that **overstates** the real state.
 Container-grade isolation is closed, certified cross-platform (Linux/Windows/macOS reach
 `container-grade-sandbox`), and adversarially escape-tested (17 tests, real Docker, all PASS;
