@@ -52,7 +52,7 @@ Orientation only — the tagged per-file inventory is `docs/runtime/RUNTIME_MODU
   `EXACTLY_ONCE` (EffectRecord), OTel span, uniform `{status, data, trace_id, duration_ms, error}`.
 - **Flow WAIT/RESUME:** `FlowRun` is `pending → executing → waiting → completed/failed`. A WAIT is
   triggered by `execution_gate.py`'s `{"status": "WAIT", "wait_for": …}` or the guest's
-  `nodus_wait_requested` state flag — **there is no `sys.v1.event.wait` syscall** (23 in the
+  `nodus_wait_requested` state flag — **there is no `sys.v1.event.wait` syscall** (24 in the
   registry; `event.emit` is the only `event.*`). The bus broadcasts by `run_id`, never a payload
   (DEC-013); `flow_run_rehydration.py` re-registers `waiting` rows on restart.
 - **Nodus:** `runtime/nodus_worker.py` runs `.nd` scripts via `nodus-lang`; memory writes are
@@ -251,6 +251,7 @@ A soak assertion must not be stricter than the contract.
 - **ALEMBIC-TABLE-LIST-1** — both repos' hand-copied `_RUNTIME_TABLES` drifted: runtime's lacks 5 of its own tables, app's lacks 6 (+ `memory_nodes`). Add a new runtime table to both until derived.
 - **SIGNING-TRUST-SOURCE-1** — P2: plugin signing can't be enabled; only tests call `register_trusted_key`, so `AINDY_REQUIRE_SIGNED_PLUGINS` on production refuses every external artifact. Fails closed.
 - **EXT-CAP-POLICY-DRIFT-1** — the extension capability policy on `/api/version` says writes are denied (a per-call temp dir is writable) and lists two capabilities no surface supports.
+- **SYSCALL-STABILITY-2** — `SyscallEntry.stable` defaults `True`: a new syscall is advertised stable unless its author opts out (15 of 24 today).
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
