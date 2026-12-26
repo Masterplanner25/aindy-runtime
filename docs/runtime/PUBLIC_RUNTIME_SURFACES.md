@@ -1,11 +1,22 @@
 ---
 title: "Public Runtime Surfaces"
-last_verified: "2026-11-17"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Public Runtime Surfaces
+
+> **Re-verified 2026-12-26.** These match the code: every listed route and registration entry
+> point, the `runtime-only` → `platform-only` boot, and `public_contract`.
+>
+> Corrected inline:
+> - **The "two sources of truth" box.** Both counts are now 15. Three of the six differences
+>   are resolved by design, and three remain.
+> - **Plan step references** have been on by default since 2026-10-03 (DEC-084). The doc said
+>   off.
+> - **The tool args check** defaults to `warn`.
+> - **The watcher routes** depend on the app (WATCHER-FLOW-OWNERSHIP-1).
 
 
 This document defines the external runtime surface in stability terms. It is
@@ -119,6 +130,8 @@ direct HTTP reliance.
   `POST /watcher/keys` in `X-Platform-Key`; a service sends the shared key in
   `X-API-Key`, which can name any user (DEC-117). Mounted in `ROOT_ROUTERS` at `/watcher`.
   The watcher client process ships in `aindy-sdk` as `aindy_sdk.watcher`.
+  *Note 2026-12-26:* the routes are runtime-owned, but the ingest flow and the query syscall
+  are registered by the app, so a bare runtime answers 500 (WATCHER-FLOW-OWNERSHIP-1).
 - `/platform/flows*`
   Dynamic flow management remains experimental.
 - `/platform/nodes*`
@@ -163,32 +176,31 @@ Representative experimental entries today:
 - `sys.v1.agent.count_runs`
 - `sys.v2.memory.read`
 
-> ### ⚠️ Two sources of truth for "stable", and they disagree
+> ### Two sources of truth for "stable" — what they mean, and what still differs
 >
-> Recorded 2026-08-06. This is a **code-level inconsistency**, not a documentation error —
-> the lists above are faithful to the registry flag, and `CROSS_REPO_COMPATIBILITY.md` /
-> `SDK_CONTRACT.md` are faithful to the other source. Each doc is internally correct, which
-> is precisely why the conflict survived: cross-checking one against another finds
-> disagreement and no obvious arbiter.
+> Recorded 2026-08-06; **re-counted and re-framed 2026-12-26.**
 >
-> | Source | What it is | Count |
+> | Source | What it is | Count (2026-12-26) |
 > |---|---|---|
-> | `SyscallEntry.stable` | what `GET /platform/syscalls` advertises to every caller | 15 |
-> | `_STABLE_SYSCALLS` in `tests/unit/test_cross_repo_compatibility.py` | the CI-enforced no-rename-before-major contract | 13 |
+> | `SyscallEntry.stable` | maturity, as `GET /platform/syscalls` advertises it | 15 of 24 |
+> | `_STABLE_SYSCALLS` in `tests/unit/test_cross_repo_compatibility.py` | the CI-enforced **rename/removal** guard (a MAJOR bump to break) | 15 |
 >
-> They agree on 11 of 17. The six that differ:
+> They agree on 12 (the 2026-08-06 count was 15 vs 13, agreeing on 11 of 17). The six that
+> differ fall into two groups.
 >
-> - **In the contract, flagged experimental:** `sys.v1.memory.tree`, `sys.v1.memory.trace`.
->   An SDK author who honours the `stable` field — as this document instructs — will avoid
->   depending on them, while CI promises they will not be renamed.
-> - **Flagged stable, absent from the contract:** `sys.v1.agent.cancel`,
->   `sys.v1.agent.simulate`, `sys.v1.agent.undo`, `sys.v1.execution.get`. These advertise
->   stability to every caller with no CI check guarding the name.
+> - **In the guard, flagged experimental** (`sys.v1.memory.list`, `.tree`, `.trace`):
+>   **resolved by design.** The guard's own comment says membership is a rename/removal
+>   guarantee, not a maturity claim. "The shape may change, but we will not rename it out from
+>   under you" is a coherent promise, and the shipped SDK dispatches all three.
+>   `sys.v1.execution.get`, previously in the second group, was added to the guard on
+>   2026-08-13.
+> - **Flagged stable, absent from the guard** (`sys.v1.agent.cancel`, `.simulate`, `.undo`):
+>   **still open.** These advertise stability with no CI check on the name. The root cause is
+>   that `SyscallEntry.stable` defaults to `True`, so a syscall is advertised stable unless its
+>   author opts out. That is SYSCALL-STABILITY-2.
 >
-> **Not resolved here, deliberately.** Reconciling them is a code change — either set the
-> four `stable` flags' entries into `_STABLE_SYSCALLS`, or correct the flags — and which way
-> it should go is a product decision about what has actually been promised. Until then, treat
-> `_STABLE_SYSCALLS` as the stronger guarantee: it is the one with a test behind it.
+> Until that is decided, treat `_STABLE_SYSCALLS` as the stronger guarantee: it is the one with
+> a test behind it.
 
 ## Extension Registration Surfaces
 
@@ -211,12 +223,15 @@ Surfaces in scope:
 - `AINDY.platform_layer.registry.register_*` helper shapes
 - `AINDY.agents.tool_registry.register_tool` — including `args_schema` (FR-33, 2026-09-16): a
   declared argument contract, surfaced on the tool dict and the planner catalog, checked by
-  `execute_tool` under `AINDY_TOOL_ARGS_VALIDATION`; `None` declares nothing
+  `execute_tool` under `AINDY_TOOL_ARGS_VALIDATION` (`off` | `warn` | `enforce`; default
+  **`warn`**: count and log; *mode added 2026-12-26*); `None` declares nothing
 - `register_tool(result_schema=)` (FR-48, 2026-09-26, DEC-077): what the tool returns, same
   dialect, nested. Rendered in the planner catalog as `returns=…`; with plan step references on,
   a reference's `path` is checked against it at plan time (a node with `properties` is closed
   unless `additionalProperties`). Never validated at run time; `None` declares nothing
-- plan step references (FR-46, 2026-09-25, `AINDY_PLAN_STEP_REFERENCES`, default off): an
+- plan step references (FR-46, 2026-09-25, `AINDY_PLAN_STEP_REFERENCES`, **default on since
+  2026-10-03, DEC-084**; *corrected 2026-12-26, it said default off*; `0`/`false`/`no`/`off`
+  disables): an
   argument value `{"$from_step": N, "path": "a.b"}` is replaced by tool step N's result (or a
   field in it) before `execute_tool` on both backends. It is validated at plan time; an
   unresolvable reference fails the step `invalid`. Design:
