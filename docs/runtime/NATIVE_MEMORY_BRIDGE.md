@@ -1,6 +1,6 @@
 ---
 title: "Native Memory Bridge"
-last_verified: "2026-08-13"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -9,6 +9,20 @@ owner: "platform-team"
 
 The native memory bridge is an optional C++/Rust/Python extension that accelerates memory scoring and semantic similarity computation. It is used by the memory retrieval pipeline when `USE_NATIVE_SCORER=true` (the default in `AINDY/config.py`) and the native module can be imported.
 
+> **Re-verified 2026-12-25.** The architecture, interface and coefficients still hold. Three
+> things changed after the 08-13 check, and the sections they touch are corrected below:
+>
+> - **Native scoring behaviour IS tested in CI now.** Since #406 (2026-08-15) the
+>   `Runtime Contracts` job builds the crate, renames the artifact to an importable name and
+>   sets `AINDY_REQUIRE_NATIVE_BRIDGE=1`, so `tests/unit/test_memory_native_scorer.py` runs its
+>   native contract tests and **Rust-vs-Python parity** (`TestEngineParity`) and fails if they
+>   skip. The old "a scoring regression still is not caught" is no longer true.
+> - **Discovery moved to one loader**, `AINDY/memory/native_bridge.py` (NATIVE-DISCOVERY-1),
+>   shared by the scorer and `embedding_service`. Release first, then debug; it never renames
+>   anything; a failed load latches for the process.
+> - **`pyo3` is `0.30`** (it was `0.29` on 08-13). `Cargo.toml` still declares no
+>   `rust-version`.
+>
 > **Verified against source 2026-08-13** (DOCS-STALE-1). **This document held up better than any
 > other on that list.** The three-layer architecture, the full Python interface, every scoring
 > coefficient, the module-discovery paths, the build helper and all six failure modes were
@@ -198,7 +212,8 @@ Runtime flow:
    `scorer.py:89` (*not* a method — corrected 2026-08-13), which calls
    `AINDY/runtime/memory/native_scorer.py::score_memory_nodes(...)`
 2. The native scorer checks whether native scoring is enabled
-3. It lazily imports `memory_bridge_rs` from `target/release` or `target/debug`
+3. It lazily loads `memory_bridge_rs` through `AINDY/memory/native_bridge.py::load_bridge`
+   (searches `target/release`, then `target/debug`; one attempt per process)
 4. If the module is disabled, unavailable, or raises at runtime, it returns a fallback result
 5. `scorer.py` then computes scores in pure Python with `_score_node_python(...)`
 
@@ -220,7 +235,8 @@ The native bridge is therefore optional at runtime. If it is not built, the scor
 
 Crate configuration, read from `Cargo.toml` on 2026-08-13:
 
-- **`pyo3 = "0.29"`, features `["extension-module"]`** — *corrected: this said `0.19`.*
+- **`pyo3 = "0.30"`, features `["extension-module"]`** — *was `0.19` before 2026-08-13, `0.29` on
+  08-13, `0.30` as of 2026-12-25.*
   Ten minor versions apart, spanning several breaking pyo3 API generations, so the old figure was
   not a rounding error.
 - also `serde 1.0` (`derive`), `uuid 1` (`v4`), `chrono 0.4` (`serde`); build-dependency `cc = "1"`
@@ -243,8 +259,10 @@ Crate configuration, read from `Cargo.toml` on 2026-08-13:
 is the one that builds.
 
 It runs on Linux only, and there is **no `cargo test`** — pyo3's `extension-module` omits
-libpython, so a test harness fails to *link*. The job proves the crate compiles; it asserts
-nothing about behaviour. See the Validation section.
+libpython, so a test harness fails to *link*. That job proves the crate compiles. **Behaviour is
+covered by a second job:** `Runtime Contracts` builds the crate again, copies
+`libmemory_bridge_rs.so` to `memory_bridge_rs.so` so Python can import it, and runs the unit
+suite with `AINDY_REQUIRE_NATIVE_BRIDGE=1` (see Validation).
 
 For a local quick-reference that defers to this document, see
 `AINDY/memory/native/memory_bridge_rs/BUILD.md`.
@@ -357,17 +375,18 @@ assert abs(score - 0.0) < 1e-6, f"Expected 0.0, got {score}"
 print("Native bridge OK")
 ```
 
-> **Corrected 2026-08-13.** This section read *"Focused tests that exist in this
-> repository"* and named `tests/integration/test_memory_native_scorer.py` and
-> `tests/integration/test_memory_bridge.py`. **Neither has ever existed** in this repo or in
-> `aindy-apps-monolith`, and no file under `tests/` references `memory_bridge_rs` at all.
->
-> This is consistent with `TECH_DEBT.md` **NATIVE-CI-1**, which records that the crate has no
-> Rust tests either. The snippet above is the only executable check for the native path today.
->
-> What CI *does* run, since NATIVE-CI-1 closed 2026-08-02, is `Native Crate Build (Rust)` in
-> `.github/workflows/runtime-ci.yml` — `cargo build --locked --release`. It proves the crate
-> compiles against the committed `Cargo.lock`; it asserts nothing about scoring behaviour.
+**Automated (since 2026-08-15, #406):** `tests/unit/test_memory_native_scorer.py` covers the
+fallback envelope, stats, load caching, the Python formula, engine routing and discovery on every
+run. Its native classes, `TestNativeSimilarityContract`, `TestNativeWeightedDotContract`,
+`TestNativeScoreVectorContract` and **`TestEngineParity`** (Rust and Python must score the same),
+run in CI's `Runtime Contracts` job, which builds and installs the extension and sets
+`AINDY_REQUIRE_NATIVE_BRIDGE=1`. With that set, `test_native_bridge_is_importable_when_ci_says_it_must_be`
+and `test_parity_tests_actually_ran_when_native_is_required` fail rather than let the native
+tests skip. Locally they skip unless you build and rename the artifact (see the test module's
+docstring).
+
+> *History:* before #406 this section cited two test files that never existed
+> (DOCS-COVERAGE-CLAIM-1); the 08-13 correction recorded that, and #406 then wrote the suite.
 
 ---
 
@@ -422,43 +441,15 @@ The Rust wrappers assert length equality before calling C++, but the FFI call it
 
 ### CI/CD
 
-> **Corrected 2026-08-13 — this paragraph was obsolete and named a file that does not exist.**
-> It read: *"The current GitHub Actions workflow in `.github/workflows/ci.yml` does not install
-> Rust, `cargo`, or `maturin`, and it does not build `memory_bridge_rs`."* There is no
-> `.github/workflows/ci.yml`; the workflow is `runtime-ci.yml`, and since NATIVE-CI-1 closed on
-> 2026-08-02 it **does** build the crate, as a required check. The statement also contradicted
-> the note added to the Validation section above.
+CI builds the crate twice. `Native Crate Build (Rust)` runs `cargo build --locked --release`
+(a required check: it compiles against the committed `Cargo.lock`). `Runtime Contracts` builds
+it again, renames the artifact to an importable `memory_bridge_rs.so`, and runs the unit suite
+with `AINDY_REQUIRE_NATIVE_BRIDGE=1`, so the native contract and parity tests must run (see
+Validation). **A build regression and a scoring regression are both caught.** No CI job uses
+`maturin`; the rename is how CI makes the `cdylib` importable.
 
-CI **compiles** the crate (`cargo build --locked --release`, Linux) but does not **install** it
-into the Python environment — no `maturin develop` step exists. So the conclusion below still
-holds, for a narrower reason than the old text gave:
-
-Python test environments run on the fallback scorer because `memory_bridge_rs` is never
-*installed* there, not because CI disables `USE_NATIVE_SCORER`. The distinction matters: a build
-regression is now caught, a **scoring** regression still is not.
-
-If native *behavioural* coverage is needed in CI — the build job added by NATIVE-CI-1 does
-not provide it — a dedicated job would install Rust, build the extension, and run tests that
-**would first have to be written**; the files below are illustrative names, not existing paths.
-
-Example:
-
-```yaml
-native-scorer-test:
-  runs-on: ubuntu-latest
-  steps:
-    - uses: actions/checkout@v4
-    - uses: dtolnay/rust-toolchain@stable
-    - uses: actions/setup-python@v5
-      with:
-        python-version: "3.11"
-    - run: pip install maturin pytest
-    - run: maturin develop --manifest-path AINDY/memory/native/memory_bridge_rs/Cargo.toml --release
-    - run: pytest tests/integration/test_memory_native_scorer.py -q   # ← does not exist yet
-```
-
-Note the job would also need `maturin develop` (as above) rather than `cargo build` — installing
-the extension is exactly the step the current CI job omits.
+*(Corrected 2026-12-25. The previous text said Python test environments always used the fallback
+and that a scoring regression was not caught; #406 changed that on 2026-08-15.)*
 
 ### Production deployment
 
@@ -466,3 +457,4 @@ the extension is exactly the step the current CI job omits.
 - Keep the build Python and runtime Python versions aligned
 - Prefer a multi-stage image so Rust and the C++ toolchain stay out of the final runtime layer
 - If the extension is not present at runtime, the system still works through the Python fallback path in `AINDY/runtime/memory/scorer.py`
+- **The published wheel and the Docker image do not include the extension** (the image installs the wheel from PyPI). A stock deployment runs the Python scorer; the native path needs a custom build.
