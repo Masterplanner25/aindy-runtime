@@ -18196,8 +18196,10 @@ directly. `DATA_MODEL_MAP.md` §5.5 described the path as operational.
 - If it isn't, remove the service, the queue, the worker and the health field in one PR with a
   `Removed` changelog entry.
 
-`memory_traces` and `memory_trace_nodes` stay either way, because `memory_trace_router.py` and
-the `sys.v1.memory.trace` syscall use them.
+`memory_traces` and `memory_trace_nodes` stay either way, because the app's
+`apps/memory/routes/memory_trace_router.py` and the `sys.v1.memory.trace` syscall use them.
+*(Corrected 2026-12-26: this first cited the runtime's own `memory_trace_router.py`, which is
+not mounted.)*
 
 ## WATCHER-FLOW-OWNERSHIP-1 — the runtime-owned `/watcher/signals` routes only work when the app is loaded 🟡 P3 (found 2026-12-26, verifying `EXECUTION_CONTRACT.md`)
 
