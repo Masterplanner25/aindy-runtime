@@ -1,6 +1,6 @@
 ---
 title: "Extension Trust Model"
-last_verified: "2026-09-13"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -10,6 +10,17 @@ owner: "platform-team"
 
 This document defines the runtime extension trust and ownership boundary as it
 exists today.
+
+> **Re-verified 2026-12-26** against `registry.py`, `node_registry.py`, `extension_policy.py`,
+> `sandbox_runner.py`, `sandbox_certification.py` and `deployment_contract.py`. The following held:
+> - the ownership classes and the two tiers
+> - the bootstrap prefix variables and their defaults
+> - first-party and third-party plugin nodes running through the plugin host
+> - the five assurance vocabularies and the profile table
+>
+> Two corrections are inline:
+> - three callback surfaces run **in-process**, not through the callback worker;
+> - `strong-sandbox-certified` is unreachable on Linux too (`SANDBOX-LAUNCHER-1`).
 
 The versioned extension ABI policy is documented separately in
 [EXTENSION_ABI.md](./EXTENSION_ABI.md).
@@ -109,10 +120,14 @@ Properties of Tier 1 kernel code:
 - first-party app dynamic plugin nodes also execute through the plugin-host
   boundary by default
 - first-party and runtime-built-in module callbacks registered for startup
-  hooks, planner context, run-tool providers, trigger evaluators, completion
-  hooks, and capability-definition providers execute through the
-  `runtime_callback_worker` boundary when they are module-level functions the
-  runtime can resolve explicitly
+  hooks, trigger evaluators and capability-definition providers execute through
+  the `runtime_callback_worker` boundary when they are module-level functions
+  the runtime can resolve explicitly
+- **planner context, run-tool providers and agent completion hooks run
+  in-process** (`_STATEFUL_IN_PROCESS_CALLBACK_SURFACES` in `registry.py`). They
+  need the live `TOOL_REGISTRY`, planner state or app state, which a subprocess
+  cannot rebuild. *Corrected 2026-12-26: this bullet listed all three as
+  worker-isolated. They are Tier 1 trusted code and get no process boundary.*
 - third-party plugin-host lifecycle is mediated through the runtime-owned
   sandbox runner interface; `insecure_dev_subprocess` remains a containment
   boundary rather than a sandbox claim
@@ -122,7 +137,7 @@ Properties of Tier 1 kernel code:
 - `AINDY_TRUST_EXTERNAL_PYTHON_EXTENSIONS=true` is only a legacy operator
   marker; it does not re-enable third-party in-process imports
 - `/health`, `/ready`, and `/api/version` publish a live trusted-Python
-  inventory covering bootstrap modules, registrations, dynamic plugin nodes,
+  inventory (`trusted_python_execution`) covering bootstrap modules, registrations, dynamic plugin nodes,
   ownership-class counts, and in-process bootstrap registration capability use
 
 ## Available Platform Sandbox Mechanism Matrix
@@ -142,7 +157,10 @@ deployment profile or extension-host claim.
     `strong_sandbox_vm`
   - container-backed third-party plugin isolation mechanism available: yes,
     when a compatible container runtime is available
-  - strong-sandbox host support characterization: Linux-only
+  - strong-sandbox host support characterization: Linux-only (this is
+    `STRONG_SANDBOX_SUPPORTED_HOST_PLATFORMS`). *As of 2026-12-26 the runner
+    cannot launch on Linux either: it needs an `aindy-sandbox-vm` launcher that
+    does not exist, and it fails closed without one (`SANDBOX-LAUNCHER-1`).*
 - Windows
   - available runners: `insecure_dev_subprocess`, `containerized_oci` when
     Docker Desktop or Podman is configured for Linux containers
@@ -227,9 +245,13 @@ Rules that follow from the separation:
 - verified attestation is narrower than a certification tier, which also needs the
   policy suite and (for strong) a passed post-launch probe
 - readiness does not imply a higher assurance class than the runtime reports
-- `strong-sandbox-certified` is reachable on Linux hosts only
+- `strong-sandbox-certified` is permitted on Linux hosts only
   (`STRONG_SANDBOX_SUPPORTED_HOST_PLATFORMS`); other hosts cap at
-  `container-sandbox-certified` — this is the open `C3` remainder
+  `container-sandbox-certified` — this is the open `C3` remainder.
+  *Corrected 2026-12-26:* in practice it is unreachable on every host, because
+  the `strong_sandbox_vm` launcher does not exist (`SANDBOX-LAUNCHER-1`, deferred
+  until untrusted plugins are planned). So the `hostile-third-party` row below
+  cannot be satisfied today.
 
 Profile expectations (`plugin_sandbox_profile_requirements`):
 
