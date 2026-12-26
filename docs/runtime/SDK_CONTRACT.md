@@ -1,6 +1,6 @@
 ---
 title: "Runtime → SDK Contract"
-last_verified: "2026-08-22"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -9,6 +9,20 @@ owner: "platform-team"
 
 Defines what `aindy-sdk` can rely on from `aindy-runtime` across releases.
 
+> **Re-verified 2026-12-26** against runtime `main` and `aindy-sdk` 1.2.1.
+>
+> **What the shipped Python SDK calls:**
+> - `POST /platform/syscall` (every `client.memory/flow/events/execution` method)
+> - `GET /platform/syscalls`
+> - `/platform/nodus/run|upload|scripts`
+> - `GET /health/sandbox`
+> - `/watcher/signals` (watcher client)
+>
+> **What it does not call:** `/api/version`, `/auth/*`, `/ready` or any `/apps/memory/*` route.
+> It authenticates with a platform key or a JWT it is given. Those sections below describe
+> surfaces other HTTP clients (the platform SPA, the app) depend on, and are kept because the
+> guarantees still hold. Corrections from this pass are marked *2026-12-26*.
+
 See `CROSS_REPO_COMPATIBILITY.md` for the breaking-change policy and release gate
 requirements.  See `PUBLIC_RUNTIME_SURFACES.md` for the full stability index.
 
@@ -16,38 +30,52 @@ requirements.  See `PUBLIC_RUNTIME_SURFACES.md` for the full stability index.
 
 ## Version Contract
 
-`GET /api/version` returns a JSON envelope. The SDK uses this for version negotiation
-and boot-mode detection.
+`GET /api/version` returns a **bare body** (the route passes `return_result=True`, so there is
+no `data` wrapper and no `X-AINDY-Envelope` header). Clients use it for version negotiation and
+boot-mode detection; the platform SPA reads `runtime.boot_mode`.
+
+*Corrected 2026-12-26:* this table listed `data.version`, `data.compatibility.breaking_change_policy`,
+`data.compatibility.min_client_version` and `data.system.runtime.boot_mode`. None of those paths exist.
+The fields are top-level, there is no package-version field outside `compatibility.runtime_package`,
+and boot mode lives under `runtime`. Pinned by `test_api_version_envelope_shape_stable_sdk` and
+`tests/api/test_version_api.py`.
 
 **Stable fields:**
 
 | Field | Type | Notes |
 |---|---|---|
-| `data.version` | string | Package version (semver) |
-| `data.api_version` | string | API major.minor |
-| `data.compatibility.breaking_change_policy` | string | Non-empty; describes the policy |
-| `data.compatibility.min_client_version` | string | Minimum SDK-compatible runtime version |
-| `data.compatibility.runtime_package.name` | string | Always `"aindy-runtime"` |
-| `data.compatibility.runtime_package.version` | string | Same as `data.version` |
-| `data.system.runtime.boot_mode` | string | `"runtime-only"` or `"full"` |
+| `api_version` | string | API major.minor |
+| `min_client_version` | string | `API_MIN_CLIENT_VERSION`; older `X-Client-Version` headers get a version warning |
+| `breaking_change_policy` | string | Non-empty; describes the policy |
+| `compatibility.runtime_package.name` | string | Always `"aindy-runtime"` |
+| `compatibility.runtime_package.version` | string | Installed package version |
+| `compatibility.apps_repo_contract` | object | `recommended_runtime_requirement`, `compatible_runtime_major`, `compatible_api_major` |
+| `compatibility.consumers` | list | Each plugin distribution's declared range, checked (DEBT-COMPAT-1) |
+| `runtime.boot_mode` | string | `"runtime-only"` or `"full"` |
 
-**Compatibility window for SDK:** `aindy-runtime >= 1.0, < 2.0`
+**SDK's declared range:** `aindy-runtime>=2.22.0` (aindy-sdk `pyproject.toml`). *This line read
+`>= 1.0, < 2.0` — the runtime has been on 2.x since before 2.22.0.*
 
 ---
 
 ## Authentication Contract
 
-`POST /auth/login` accepts `{"username": ..., "password": ...}` and returns:
+`POST /auth/login` accepts `{"email": ..., "password": ...}` and returns the pipeline envelope:
 
 ```json
-{"status": "ok", "data": {"access_token": "<jwt>", "is_admin": false, ...}}
+{"status": "success", "data": {"access_token": "<jwt>", "token_type": "bearer"}, "trace_id": "...", ...}
 ```
 
-The SDK unwraps the envelope and passes `access_token` as a Bearer token on
-subsequent requests. **The `access_token` field must always be present in the
-unwrapped data.**
+A client unwraps it (the response carries `X-AINDY-Envelope: v1`) and passes `access_token` as a
+Bearer token. **The `access_token` field must always be present in the unwrapped data.** `is_admin`
+is a claim inside the JWT, not a field of the body.
 
-`POST /auth/register` follows the same envelope shape.
+*Corrected 2026-12-26:* the request field is `email`, not `username`; the envelope status is
+`"success"`, not `"ok"`.
+
+`POST /auth/register` does **not** return a token. It answers a uniform `202` with no token for both
+a new and an existing address; the token comes from `POST /auth/verify-email`. *This line said
+register "follows the same envelope shape".*
 
 `POST /auth/password/change` (Bearer JWT required; `{"current_password", "new_password"}`)
 returns the **same** `{access_token, token_type}` payload inside that envelope. The change
@@ -68,34 +96,46 @@ The watcher client (`aindy_sdk/watcher/signal_emitter.py`) calls:
 **Stability: stable.** These paths must not change without a major version bump.
 The watcher client hardcodes these paths.
 
-**Request shape for POST:**
+**Request shape for POST** (`SignalBatch`, 1–100 signals):
 ```json
 {
   "signals": [
     {
-      "signal_type": "<string>",
-      "user_id": "<uuid-string>",
-      "metadata": {}
+      "signal_type": "session_started | session_ended | distraction_detected | focus_achieved | context_switch | heartbeat",
+      "session_id": "<uuid-string>",
+      "timestamp": "<ISO 8601 UTC>",
+      "app_name": "<string>",
+      "window_title": "",
+      "activity_type": "work | communication | distraction | idle | unknown",
+      "metadata": {},
+      "user_id": "<uuid-string, optional>"
     }
   ]
 }
 ```
 
+*Corrected 2026-12-26:* `session_id`, `timestamp`, `app_name` and `activity_type` are required and
+were missing here. `user_id` is optional. With `X-Platform-Key` the signals belong to the key's
+user, and naming anyone else is a `403`.
+
 ---
 
 ## Memory API Contract
 
-The SDK reads and writes memory nodes via:
+**The Python SDK does not use these routes.** `client.memory.*` dispatches `sys.v1.memory.*`
+syscalls through `POST /platform/syscall` (see the Syscall Contract). The HTTP memory routes below
+serve other clients (the platform SPA, the app):
 
 | Method | Path | Stability |
 |---|---|---|
 | `GET` | `/apps/memory/nodes` | conditionally stable |
 | `POST` | `/apps/memory/nodes` | conditionally stable |
-| `GET` | `/apps/memory/nodes/{id}` | conditionally stable |
-| `GET` | `/apps/memory/search` | conditionally stable |
+| `GET` | `/apps/memory/nodes/{node_id}` | conditionally stable |
+| `POST` | `/apps/memory/nodes/search` | conditionally stable |
 
-All endpoints return the runtime standard envelope: `{"status": "ok", "data": {...}}`.
-The SDK must call `.then(unwrapEnvelope)` or equivalent to extract `data`.
+*Corrected 2026-12-26:* `GET /apps/memory/search` does not exist; search is
+`POST /apps/memory/nodes/search` (`route_inventory.json`). Read `X-AINDY-Envelope` to decide
+whether to unwrap (see the Response Envelope Contract); the envelope status is `"success"`.
 
 ---
 
@@ -113,6 +153,8 @@ next major version:
 | `sys.v1.memory.search` | `memory.read` |
 | `sys.v1.memory.tree` | `memory.read` |
 | `sys.v1.memory.trace` | `memory.read` |
+| `sys.v1.memory.list` | `memory.read` |
+| `sys.v1.execution.get` | `execution.read` |
 | `sys.v1.flow.run` | `flow.run` |
 | `sys.v1.flow.execute_intent` | `flow.execute` |
 | `sys.v1.event.emit` | `event.emit` |
@@ -129,11 +171,12 @@ misled an integrator:
 - **`sys.v1.memory.delete` and `sys.v1.agent.execute` were missing.** Both are in the
   enforced stable set, so both carry the same no-rename-before-major guarantee — an
   integrator had no way to know that from this document.
-- **`sys.v1.execution.get` was listed here but is not in the enforced stable set.** It is a
-  real, registered syscall (capability `execution.read`) and remains documented in
-  `SYSCALL_REFERENCE.md`; it simply does not carry the stability guarantee this table
-  confers. Listing it here promised something CI does not enforce, which is the worse
-  direction for a contract to be wrong in.
+- ~~`sys.v1.execution.get` was listed here but is not in the enforced stable set.~~
+  *Superseded 2026-12-26:* on 2026-08-13 `_STABLE_SYSCALLS` gained both `sys.v1.memory.list`
+  and `sys.v1.execution.get`, because the shipped SDK dispatches them. This table was not
+  updated, so for four months it said the opposite of the test. Both are now listed above.
+  Membership is a rename/removal guarantee, not a maturity claim: `memory.list`, `tree` and
+  `trace` are registered `stable=False` on purpose (see the test's module docstring).
 
 **The authoritative list is `_STABLE_SYSCALLS` in
 `tests/unit/test_cross_repo_compatibility.py`** — it is CI-enforced, so it cannot drift from
@@ -153,6 +196,7 @@ carry an authorizing scope (or `platform.admin`):
 |---|---|---|
 | `memory.read` | `client.memory.read/search/list/tree/trace` | `memory.read` or `memory.write` |
 | `memory.write` | `client.memory.write` | `memory.write` |
+| `memory.delete` | none (no SDK method; `sys.v1.memory.delete`) | `memory.delete` |
 | `flow.run` | `client.flow.run` | `flow.execute` |
 | `event.emit` | `client.events.emit` | `event.emit` |
 | `execution.read` | `client.execution.get`, observability support-metrics fetch | `execution.read` |
@@ -168,7 +212,10 @@ capability/scope) is the read-only, tenant-scoped aggregate the app-side Infinit
 support layer fetches (request/health + agent/async/loop-event rollup;
 INFINITY-RUNTIME-1 item 3). `client.nodus.*` uses the dedicated `/platform/nodus/*`
 routes, not syscall dispatch. Off-surface syscalls (`agent.*`, `job.submit`,
-`nodus.execute`, admin) are not dispatchable through this public route.
+`nodus.execute`, `flow.execute_intent`, `memory.link`, admin) get an empty grant from this public
+route. The mapping is `DISPATCH_CAPABILITY_SCOPES` in `AINDY/auth/api_key_auth.py`.
+*Added 2026-12-26:* `memory.delete` was missing from the table above. `platform.admin` authorizes
+every capability.
 
 ---
 
@@ -205,8 +252,8 @@ envelope has no `.length`, so the empty-state branch did not fire either.
   "not enveloped", never "unknown".
 
 Browser clients on another origin can read it: the runtime lists it in
-`Access-Control-Expose-Headers` along with `X-Trace-ID`, `X-Request-ID`, `X-EU-ID` and
-`X-API-Version`. Before FR-19 none of those were readable cross-origin — `allow_headers` governs
+`Access-Control-Expose-Headers` along with `X-Trace-ID`, `X-Request-ID`, `X-EU-ID`,
+`X-API-Version` and `X-Version-Warning`. Before FR-19 none of those were readable cross-origin — `allow_headers` governs
 the *request* direction, and a browser exposes only the CORS safelist unless the server names the
 rest.
 
@@ -265,8 +312,10 @@ changelog as such.
 | `GET /ready` | `200` | Ready for traffic |
 | `GET /ready` | `503` | Not ready (startup_incomplete, restore_pending, etc.) |
 
-The SDK may poll `GET /ready` before dispatching requests. The response always
+A client may poll `GET /ready` before dispatching requests. The response always
 includes `{"status": "..."}`.
+
+`GET /health/sandbox` (used by `client.sandbox`) returns the sandbox posture payload with `200`.
 
 ---
 
@@ -274,13 +323,13 @@ includes `{"status": "..."}`.
 
 The following SDK assumptions rely on currently-stable but not formally-frozen behavior:
 
-1. **Envelope shape of `/apps/*` routes** — the `{"status": "ok", "data": {...}}`
-   wrapper is consistent but not part of a published contract document yet.  Any
-   change to envelope shape is a breaking change for SDK consumers.
+1. **Envelope shape** — *closed by FR-19 (2026-08-22):* an enveloped response carries
+   `X-AINDY-Envelope: v1`; see the Response Envelope Contract above.
 
-2. **Agent run status values** — `pending_approval`, `approved`, `executing`,
-   `completed`, `failed` are used by the SDK but not formally part of a versioned
-   schema contract.
+2. **Agent run status values** — the SDK does not read them. The set is pinned for operators by
+   `_STABLE_AGENT_RUN_STATUSES` in `test_cross_repo_compatibility.py`. It also covers
+   `awaiting_delegation`, `waiting`, `delegated`, `cancelled` and `verify_failed`. `rejected` is
+   written but not in the enum (`AGENT-STATUS-CENSUS-1`).
 
 3. **Syscall input/output schema fields** — individual field names within stable
    syscall schemas are not individually versioned.  Adding optional fields is safe;
