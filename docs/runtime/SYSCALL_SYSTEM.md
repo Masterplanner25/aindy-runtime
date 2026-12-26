@@ -1,6 +1,6 @@
 ---
 title: "Syscall System"
-last_verified: "2026-11-09"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -22,6 +22,18 @@ For repo-split purposes, `AINDY.kernel.syscall_dispatcher` and
 For stability tiers across the public runtime surface, including which syscall
 families are stable versus experimental, use
 [Public Runtime Surfaces](./PUBLIC_RUNTIME_SURFACES.md).
+
+> **Re-verified 2026-12-26.** These match the code: the §9 table (capability, stability and
+> guarantee for all 24 syscalls), `SyscallEntry`, `SyscallContext`, the validator rules, and
+> the envelope and `failure_class` set.
+>
+> Corrected inline:
+> - **§4:** how the idempotency gate handles a concurrent caller. Strict mode is on by default
+>   (DEC-141).
+> - **§§11–12:** the Nodus VM runs in a worker *subprocess*. Trace context crosses explicitly,
+>   not by thread inheritance, and `NodusInterpreter` does not exist.
+> - **§6:** `SYSCALL_VERSION_FALLBACK` has no env override.
+> - **Route paths** in §1 and §14.
 
 A.I.N.D.Y. syscalls are the single gated interface between Nodus scripts and host services. All cross-boundary calls — memory reads, flow executions, event emissions — route through the syscall dispatcher. No Nodus code touches a DB session or a service function directly.
 
@@ -68,7 +80,7 @@ These paths get none of the dispatcher's checks. The list records known cases an
 |---|---|
 | Anonymous / system calls (`user_id=None`) to the proxies | The dispatcher requires a `user_id`, so these invoke the `_*_direct()` implementation directly. This preserves system-internal and test-harness execution paths. |
 | Agent approval (`approve_run()` → `execute_run`) | An atomic compare-and-swap, then execution on a daemon thread. It gets no `EffectRecord` idempotency from the dispatcher. |
-| `POST /memory/nodes/search` | Calls `MemoryNodeDAO.find_similar` directly, scoped by the route to the authenticated user. |
+| `POST /apps/memory/nodes/search` | Calls `MemoryNodeDAO.find_similar` directly, scoped by the route to the authenticated user. (`sys.v1.memory.similar` makes the same call through the dispatcher.) *Path corrected 2026-12-26: the router is mounted under `/apps/memory`.* |
 
 ---
 
@@ -171,9 +183,14 @@ The gate engages only when all of these hold:
 - the caller named an execution unit, and that unit's id is a usable scope (`_gate_scope_engaged`);
 - `AINDY_SYSCALL_IDEMPOTENCY` is on, durable effects are active, or the syscall declares `AT_MOST_ONCE`.
 
-A declared guarantee alone therefore proves nothing about a given call. If gate machinery fails or
-a concurrent call holds the slot, `EXACTLY_ONCE` degrades to `AT_LEAST_ONCE` and `AT_MOST_ONCE`
-refuses. See [`IDEMPOTENCY_CONTRACT.md`](./IDEMPOTENCY_CONTRACT.md).
+A declared guarantee alone therefore proves nothing about a given call.
+
+**A concurrent caller waits.** *Corrected 2026-12-26:* this said a concurrent call holding the
+slot makes `EXACTLY_ONCE` degrade to `AT_LEAST_ONCE`. Strict mode has been on by default since
+2.43.0 (DEC-140, DEC-141; `AINDY_SYSCALL_IDEMPOTENCY_STRICT`). A second caller on the same key
+waits on an advisory lock, then **replays** the first call's recorded result. It degrades to
+`AT_LEAST_ONCE` only if that lock wait times out (300 s by default) or the gate machinery
+itself fails. `AT_MOST_ONCE` refuses in those cases instead of degrading. See [`IDEMPOTENCY_CONTRACT.md`](./IDEMPOTENCY_CONTRACT.md).
 
 ### Tenant identity: what the dispatcher does and does not enforce
 
@@ -310,7 +327,9 @@ register_syscall(
 - `False` — unknown version returns error immediately.
 - `True` — unknown version falls back to `LATEST_STABLE_VERSION` (`v1`) and logs a warning.
 
-Override via env variable or test fixture.
+*Corrected 2026-12-26:* this said "override via env variable or test fixture". There is no env
+variable. `SYSCALL_VERSION_FALLBACK` is a module constant in `kernel/syscall_versioning.py`, and
+the dispatcher imports it by name, so only patching it (as a test fixture does) changes it.
 
 ### Deprecation
 
@@ -544,7 +563,17 @@ if result["status"] == "success":
     nodes = result["data"]["nodes"]
 ```
 
-The `sys` global is injected at runtime by `NodusInterpreter`. The syscall context is derived from the current flow's execution context. Because context propagation is ContextVar-based, nested `sys()` calls inside a Nodus script automatically share the script's root `trace_id`.
+*Corrected 2026-12-26:* this said the `sys` global "is injected by `NodusInterpreter`", which
+does not exist. The script runs in a **Nodus worker subprocess** (`runtime/nodus_worker.py`):
+a one-shot process, or a warm-pool worker (`nodus_worker_pool.py`, on by default). The worker
+registers `sys` as a host function (`runtime.register_function("sys", _sys_dispatch, arity=2)`).
+Each call goes through `dispatch_worker_syscall`, which loads the app's plugin stack, and then
+`kernel/syscall_dispatcher.py::dispatch_syscall`.
+
+That builds the `SyscallContext` from the run's `trace_id` / `execution_unit_id` and the
+user id, which the parent passes into the worker explicitly. That is why a script's `sys()`
+calls share the run's root `trace_id`. Only bare `sys(...)` reaches the dispatcher;
+`import "std:sys"` hits nodus's own stub (NODUS-SYS-SURFACE-1).
 
 ---
 
@@ -584,7 +613,7 @@ Python's `ContextVar` is thread-local and asyncio-task-local:
 
 - **Sync handlers / threads**: each thread starts with a copy of the context from its spawning thread; `set()`/`reset()` are scoped to that thread.
 - **Async handlers**: each `asyncio.Task` runs in its own `Context` copy; propagation is automatic within a task, isolated between tasks.
-- **Thread pool (VM execution)**: the Nodus VM runs in a daemon thread seeded with the calling thread's `Context`, so ContextVar values are inherited — `sys()` calls inside a Nodus script propagate the root trace correctly.
+- **Nodus VM execution**: *corrected 2026-12-26.* This said the VM runs in a daemon thread that inherits the caller's `Context`. It runs in a separate worker **process**, where ContextVars do not cross. The trace and execution-unit ids travel in the worker's request payload, and `dispatch_syscall` rebuilds the context from them (§11). Within the worker, nested dispatches then inherit through the ContextVars as above.
 
 ### `child_context()` — explicit propagation
 
@@ -661,5 +690,5 @@ Response:
 | `kernel/syscall_registry.py` | `SyscallEntry`, `VersionedSyscallRegistry`, `SYSCALL_REGISTRY`, `register_syscall`, `DEFAULT_NODUS_CAPABILITIES`, kernel-owned helper syscall handlers |
 | `kernel/syscall_dispatcher.py` | `SyscallDispatcher`, `get_dispatcher`, `SyscallContext`, `child_context`, `_TRACE_ID_CTX`, `_EU_ID_CTX`, context builder helpers |
 | `kernel/syscall_handlers.py` | Domain-handler compatibility facade; `register_all_domain_handlers()` |
-| `routes/platform_router.py` | `GET /platform/syscalls` introspection endpoint; `POST /platform/syscall` dispatch |
+| `routes/platform/platform_ops_router.py` | `GET /platform/syscalls` introspection endpoint; `POST /platform/syscall` dispatch. *Corrected 2026-12-26: this row said `routes/platform_router.py`.* |
 | `tests/unit/test_syscall_contract.py`, `tests/unit/test_syscall_dispatch_contract.py`, `tests/api/test_platform_syscall_contract.py` | The real syscall suites. *Corrected 2026-08-13:* this table previously claimed `test_syscall_versioning.py` (64 tests) and `test_syscall_dispatcher.py`; neither has ever existed. |
