@@ -6247,6 +6247,12 @@ Remaining: more concrete providers (Gemini/Bedrock) on demand; soak/flip. No sch
 **Status:** G4b **client-side + server-side(stdio + SSE, incl. MEB-3a per-session multi-tenant)
 SHIPPED** 2026-07-11 (opt-in). MEB-3b attribution schema bump + G4a strong-egress deferred.
 
+*Corrected 2026-12-26 (verifying `MCP_INTEGRATION.md`):* MEB-3b is not deferred. It **shipped on
+2026-07-11** (`effect_records.tenant_id`/`session_id`, Alembic `0011`), as
+`MEDIATED_EFFECT_BOUNDARY_PROGRAM.md` records. What remains of it is an attribution index and the
+optional per-session capability-ceiling token. G4a is built but inert until an egress policy is
+registered. Streamable HTTP and OAuth shipped later under FR-66 (DEC-125..130).
+
 **Update 2026-07-11 — G4b server-side (stdio) shipped (opt-in).** AINDY can run as an MCP
 *server* exposing syscalls as tools to external clients (Claude Desktop). `aindy-runtime
 mcp-server --transport stdio` (`AINDY/platform_layer/mcp_server.py` + CLI in `runtime_only.py`):
