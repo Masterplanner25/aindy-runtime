@@ -1,6 +1,6 @@
 ---
 title: "Route Ownership Inventory"
-last_verified: "2026-06-06"
+last_verified: "2026-12-25"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -13,6 +13,17 @@ intentional rather than accidental — route existence does not imply mature run
 ownership.
 
 This answers Open Question 10 from `../archive/OPEN_QUESTIONS.md` (resolved 2026-06-05; the tracker is archived).
+
+> **Verified against source 2026-12-25.** The table missed three routers added since June
+> (`automation_router`, `provider_keys_router`, `mcp_grants_router`) and described the platform
+> composite as 8 sub-routers; it is 12, two of them mounted separately. Corrected below.
+>
+> **Which routes are actually served** is not this document's job: `AINDY/route_inventory.json`
+> lists every route the `runtime-only` boot serves (136 as of 2026-12-25), generated from the
+> app's OpenAPI schema and checked in CI by `scripts/check_route_inventory.py --check`. This
+> document classifies **ownership** on top of it. The MCP-over-HTTP server
+> (`aindy-runtime mcp --transport http`, with its OAuth endpoints) is a separate process, not
+> mounted on this app, so it is in neither.
 
 ---
 
@@ -33,12 +44,17 @@ This answers Open Question 10 from `../archive/OPEN_QUESTIONS.md` (resolved 2026
 |---|---|---|---|
 | `health_router.py` | `/health`, `/ready`, `/readiness`, `/client` | **core** | Readiness/liveness; orchestrator-critical |
 | `auth_router.py` | `/auth` | **core** | Session/token lifecycle; execution-critical |
+| `provider_keys_router.py` | `/auth/provider-keys` | **core** | FR-59: a user's own LLM provider keys; session-only (DEC-121) |
+| `mcp_grants_router.py` | `/auth/mcp-grants` | **core** | FR-66 phase 2: a user's connected MCP apps; session-only (DEC-125..130) |
 | `version_router.py` | `/api` | **core** | Version + compatibility; client boot dependency |
 | `flow_router.py` | `/platform/flows` | **core** | Flow run visibility and resume control |
 | `watcher_router.py` | `/watcher` | **operator** | External agent feed; operator-managed |
 | `observability_router.py` | `/platform/observability` | **operator** | Scheduler/LLM/queue diagnostics; coupled to live runtime state |
 | `db_verify_router.py` | `/platform/db` | **operator** | Schema inspection diagnostic |
-| `platform_router.py` (composite) | `/platform/flows`, `/platform/nodes`, `/platform/webhooks`, `/platform/keys`, `/platform/nodus`, `/platform/ops`, `/platform/queue` | **operator** | Platform administration; tight syscall/flow/key coupling |
+| `automation_router.py` | `/automation` | **operator** | Admin-only job-log panel: list, detail, replay (OPER-DEFER-002, 2026-06-15); mounted without the execution-context dependency |
+| `platform_router.py` (composite) | `/platform/flows`, `/nodes`, `/webhooks`, `/keys`, `/nodus`, `/ops`, `/memory`, `/syscall(s)`, `/tenants`, `/queue`, `/effects` | **operator** | Platform administration; tight syscall/flow/key coupling |
+| `platform/admin_router.py` | `/platform/admin` | **operator** | Admin agent roster and registration; mounted separately, without the execution-context dependency |
+| `platform/agents_router.py` | `/platform/agents` | **core** | FR-12: a user's own agents (catalogue CRUD); owner-scoped; mounted separately, without the execution-context dependency |
 | `agent_router.py` | `/apps/agent` | **extracted** | Canonical owner: `apps/agent/routes/agent_router.py` (2026-06-06) |
 | `memory_router.py` | `/apps/memory` | **candidate** | Platform primitive; Nodus execution coupling is the key blocker |
 | `memory_metrics_router.py` | `/apps/memory/metrics` | **extracted** | Canonical owner: `apps/memory/routes/memory_metrics_router.py` (2026-06-06) |
@@ -111,7 +127,12 @@ Endpoints: `GET /platform/db/verify`
 
 Post-migration schema inspection. Operator diagnostic only; not consumed by SDK or SPA.
 
-### `platform_router.py` (composite — 8 sub-routers)
+### `platform_router.py` (composite)
+
+*(Corrected 2026-12-25: there are 12 sub-router modules under `routes/platform/`. Ten are composed
+into `platform_router`; `admin_router` and `agents_router` are mounted on their own in
+`routing.py` under `/platform`, without the execution-context dependency, with auth per
+handler.)*
 
 | Sub-router | Prefix | Summary |
 |---|---|---|
@@ -122,8 +143,9 @@ Post-migration schema inspection. Operator diagnostic only; not consumed by SDK 
 | `nodus_router` | `/platform/nodus` | Nodus script upload, list, run |
 | `nodus_flow_router` | `/platform/nodus/flow` | Compile-and-run Nodus flows |
 | `nodus_schedule_router` | `/platform/nodus/schedule` | Schedule Nodus tasks |
-| `platform_ops_router` | `/platform/ops`, `/platform/memory/path` | Syscall dispatch, tenant usage, memory path query |
+| `platform_ops_router` | `/platform/ops`, `/platform/memory`, `/platform/syscall`, `/platform/syscalls`, `/platform/tenants` | Syscall dispatch and the registry listing, tenant usage, memory path / tree / trace |
 | `queue_router` | `/platform/queue` | Dead-letter queue inspection and drain |
+| `effects_router` | `/platform/effects` | Effect ledger: list `unknown` outcomes and resolve one (EFFECT-OUTCOME-UNKNOWN-1) |
 
 `keys_router` (`/platform/keys`) is a stable SDK-facing surface (SDK contract lists
 it). The others are operator/admin surfaces.
