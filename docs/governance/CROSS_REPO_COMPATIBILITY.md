@@ -166,7 +166,10 @@ gave a `>= 1.0, < 2.0` window. Neither matches the SDK.
 The SDK sends a caller-supplied credential, as `X-Platform-Key` or as an `Authorization: Bearer` token; it never calls `/auth/login` itself. The syscall names
 it dispatches are the SDK-called entries in `_STABLE_SYSCALLS` (§2).
 
-**Compatibility window.** The SDK declares `aindy-runtime>=2.22.0` in its own `pyproject.toml`.
+**Compatibility window.** The SDK has no runtime dependency (`dependencies = []`).
+`aindy-runtime>=2.22.0` is in its `test` extra only, for the wire-contract test, which installs
+the latest runtime. Its README states per-feature minimums. *(Corrected 2026-12-26: this read as
+if the SDK declared the runtime as a dependency.)*
 The runtime advertises `compatibility.apps_repo_contract.recommended_runtime_requirement` =
 `>=MAJOR.0,<MAJOR+1.0` for its current major, so `>=2.0,<3.0` on 2.x. The `>= 1.0, < 2.0`
 quoted here dated from 1.x.

@@ -18450,3 +18450,31 @@ The second is one that CLAUDE.md tells every agent to grep first. No test or CI 
 each filename appears as a link target in `docs/README.md`. For a liveness control, assert the
 glob is non-empty, and confirm the test fails when one row is removed. Add a second check that
 every relative link in the README resolves.
+
+---
+
+## AUDIT-DEAD-IGNORE-1 — `security-audit.yml` still passes `--ignore-vuln CVE-2024-23342`, which its own comment and `SECURITY_POLICY.md` say was removed 2026-10-08 🟡 P3 (found 2026-12-26, verifying `SECURITY_POLICY.md`)
+
+**Status: OPEN.**
+
+When python-jose was replaced by PyJWT (2026-10-08), `SECURITY_POLICY.md` recorded that the
+ecdsa exemption *"was deleted from `security-audit.yml` in the same change"*. The workflow's
+step comment says *"No accepted findings. CVE-2024-23342 ... was removed 2026-10-08"*. The
+command three lines below still reads:
+
+```
+pip-audit \
+  --ignore-vuln CVE-2024-23342 \
+  --format json --output audit-results.json
+```
+
+**Today it suppresses nothing,** because ecdsa is no longer installed (it arrived only through
+python-jose). **But it is a standing blind spot:** if anything pulls ecdsa back in, a known
+timing-attack CVE with no fix passes the required `pip-audit (OSV)` check silently, while the
+policy says there are no accepted findings.
+
+**Fix:** delete the `--ignore-vuln CVE-2024-23342 \` line. Run the check once to confirm it is
+still green with ecdsa absent. Add a `changelog.d/` fragment, because it changes what the green
+check means. Optionally, add a unit test that asserts every `--ignore-vuln` id in
+`security-audit.yml` appears under **Accepted Findings** in `SECURITY_POLICY.md`, so the two
+cannot disagree again.
