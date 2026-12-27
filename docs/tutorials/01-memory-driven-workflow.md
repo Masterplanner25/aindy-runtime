@@ -1,11 +1,19 @@
 ---
 title: "Tutorial 1 — Memory-Driven Task Analyzer"
-last_verified: "2026-09-21"
+last_verified: "2026-12-27"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Tutorial 1 — Memory-Driven Task Analyzer
+
+> **Re-verified 2026-12-27 by running it.** Both the step-by-step script and the complete
+> script ran unmodified against a local server built from `main` (Postgres 16 + pgvector,
+> single-instance, no Redis), using aindy-sdk 1.2.1 and nodus-lang 6.7.0. The response shapes
+> described below were checked against what came back. Corrected inline:
+> - Step 7's expected output omitted the `_legacy/…` nodes the runtime captures on its own.
+> - The envelope sample and the run record each lacked fields.
+> - A plain (non-admin) login cannot use `/platform` at all.
 
 **Time:** ~8 minutes
 **Difficulty:** Beginner
@@ -29,6 +37,10 @@ Every response you get back is the syscall envelope:
 {"status": "success" | "error", "data": {...}, "trace_id": "...", "version": "v1",
  "duration_ms": 4, "error": None}
 ```
+
+*Added 2026-12-27:* the envelope also carries `execution_unit_id`, `syscall`, `warning` and
+`outcome`. `status` can also be `partial` or `unknown` for an effect that half-applied or whose
+result is not known. Treat anything but `"success"` as not-success.
 
 ---
 
@@ -60,6 +72,11 @@ print(f"Connected as tenant {TENANT}.")
 python tutorial_01.py
 # Connected as tenant 3f2a9c…
 ```
+
+*Note 2026-12-27:* the JWT must belong to an **admin** (QUICKSTART's promote step). A plain
+user's session is refused on the whole `/platform` tree, `/platform/syscall` included, with
+403 "Admin privileges required". An `aindy_…` API key is admitted and then checked per route, so
+a key holding only the scopes the index lists works.
 
 (With an `aindy_…` API key instead of a JWT, take the tenant from the `user_id` on any node
 you already own, or from the `path` the runtime returns on your first write.) Nothing is sent
@@ -194,7 +211,9 @@ This is `POST /platform/nodus/run` (scope `flow.execute`). The route response is
 envelope — `{"status": "success", "data": {...}}` — and `data` is the Nodus execution record:
 `status` (flow: `SUCCESS` / `WAITING` / `FAILED`), `nodus_status` (`success` / `WAIT` / …),
 `run_id`, `trace_id`, `output_state`, `events`, `memory_writes`, `events_emitted`,
-`memory_writes_count`, `error`, plus an `execution_record`. Every `sys()` call the script made went
+`memory_writes_count`, `error`, plus an `execution_record` and an `execution_envelope` (*the last
+added 2026-12-27*). The route's outer object also has `eu_id`, `memory_context_count` and
+`metadata` beside `data`. Every `sys()` call the script made went
 through the dispatcher under your identity.
 
 ---
@@ -241,14 +260,24 @@ for node in everything["data"]["nodes"]:
 
 ```
 Everything you own:
+  _legacy/insight   execution.started from platform.ops
   tasks/outcome     Implement the syscall versioning layer
   tasks/outcome     Write SDK unit tests — 47 passing, zero deps
   tasks/outcome     Publish documentation site structure
+  _legacy/insight   execution.started from platform.nodus.run
+  _legacy/insight   Flow 'nodus_execute' (nodus_execute) completed: nodus.e
+  _legacy/insight   execution.started from flow
+  _legacy/outcome   execution.completed from flow
   insights/decision Analyzed 3 tasks: 2 completed, 1 in progress.
 ```
 
+*Corrected 2026-12-27* (this is the observed output). The `_legacy/…` lines are not yours: the
+runtime's memory-signal capture records execution events (`execution.started`, `…completed`) as
+nodes in your namespace. Their number and order vary with what you ran. Read `tasks/**` or
+`insights/**` when you want only your own nodes.
+
 There is also `client.memory.tree(path)` (`sys.v1.memory.tree`), which returns
-`{"tree": {path: {"node": …, "children": [...]}}, "node_count": N}` — a nested map, not a
+`{"tree": {path: {"node": …, "children": [...]}}, "node_count": N, "path": …}` — a nested map, not a
 flat list. The recursive read above is simpler when all you want is the nodes.
 
 ---
