@@ -1,6 +1,6 @@
 ---
 title: "Docset Changelog"
-last_verified: "2026-08-13"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -10,6 +10,63 @@ owner: "platform-team"
 This file records notable changes to the runtime docset structure and governance layer.
 
 It is intentionally short.
+
+> **Re-verified 2026-12-26.** The two entries dated 2026-08-13 and the one dated 2026-05-29 are
+> records and are left as written. Since August the docs have been restructured and every
+> current doc has been re-verified, and neither was recorded here. Both are now added below,
+> the restructure entry retroactively and marked as such. The claims in the older entries that
+> still bind were checked: `APP_ROUTERS` is still exactly `memory_router` and
+> `coordination_router`, and `status: complete` is still defined in
+> `RUNTIME_DOCSET_GOVERNANCE.md`.
+
+---
+
+## 2026-12-26 — re-verification pass over `runtime/`, `operations/` and `governance/`
+
+A one-doc-per-PR pass, run 2026-12-25 to 2026-12-26 (PRs #1103 onward). Each doc was read
+against source, its `last_verified` was set to the day it was checked, and it got a dated
+"Re-verified" banner. Every correction is marked inline (*Corrected YYYY-MM-DD*) instead of
+silently rewritten. Findings that were defects rather than doc errors were filed in
+`TECH_DEBT.md`, not fixed in the doc PR.
+
+- **`docs/runtime/`:** complete. `SANDBOX_ESCAPE_AUDIT.md` is deliberately excluded; it is
+  appended at every release, so its own date is not a staleness signal.
+- **`docs/governance/` and `docs/operations/`:** in progress, governance first.
+- **The most-repeated error this time:** describing what a mechanism was *meant* to do rather
+  than what it does. Examples: "every handler emits the contract" (ERROR-SHAPE-DRIFT-1), "guest
+  memory writes are deferred" (NODUS-MEMORY-IMMEDIATE-1), and "`uvicorn
+  AINDY.runtime_only:app` boots runtime-only" (RUNTIME-ONLY-UVICORN-1).
+- **Hand-copied lists that nothing compares,** found drifted in several places:
+  `SYSCALL_REFERENCE.md` (SYSCALL-REF-SYNC-1), `SDK_CONTRACT.md`'s stable table
+  (SDK-CONTRACT-SYNC-1), the `_RUNTIME_TABLES` allowlists (ALEMBIC-TABLE-LIST-1), and this
+  docset's own index (DOCS-INDEX-SYNC-1).
+- **`docs/README.md`:** it said every live file was listed, but two were missing
+  (`runtime/DURABLE_STATE_OWNERSHIP_CONTRACT.md` and `governance/AGENT_EXPERIENCE.md`). Both
+  are added.
+
+`docs/upgrades/` (63 files) and `docs/design/` (30) are historical records. They are not part of
+this pass unless someone decides otherwise.
+
+---
+
+## 2026-09-13 — the docs split out of `docs/runtime/` (*recorded retroactively 2026-12-26*)
+
+Until that day almost every doc lived in `docs/runtime/` (108 files), and three governance docs
+sat at `docs/platform/governance/`, a path copied verbatim from the monolith. Six PRs that day
+split the docset:
+
+| PR | Change |
+|---|---|
+| #644 | `docs/upgrades/`: per-release app handoffs moved out of `docs/runtime/` and indexed |
+| #645 | `docs/handoffs/`: outbound handoffs to Nodus, with per-ask status |
+| #646 | five completed audit/plan docs archived after folding in their orphan findings |
+| #647 | `docs/design/`: scope/design/program/proposal docs, with a status index |
+| #648 | the test-gap backlog and `OPEN_QUESTIONS` archived; `DECISION_LOG` corrected in place |
+| #649 | three-way split into `runtime/` (what it guarantees), `operations/` (how to run it) and `governance/` (how work is done); `platform/` and `architecture/` dissolved; `docs/README.md` index added |
+
+`Runtime Docs Validation` was widened to check all seven live folders (`runtime`, `operations`,
+`governance`, `upgrades`, `handoffs`, `design`, `tutorials`). `docs/archive/` stays deliberately
+unchecked. `archive/README.md` records what was archived and why.
 
 ---
 

@@ -18432,3 +18432,21 @@ server-side log of a 500 has no traceback. Only the emitted `SystemEvent` has th
 - Pin it with a test that raises each registered exception type through a real route and asserts
   the three keys. The census of handlers must be derived from `register_exception_handlers`,
   never hand-listed.
+
+---
+
+## DOCS-INDEX-SYNC-1 — `docs/README.md` says it lists every live doc; nothing checks that, and two were missing 🟡 P3 (found 2026-12-26, verifying `DOCSET_CHANGELOG.md`)
+
+**Status: OPEN.** The two missing rows were added in the PR that found them.
+
+`docs/README.md` (added by #649, 2026-09-13) presents itself as the index of every live file in
+`runtime/`, `operations/` and `governance/`. The #649 commit says completeness was "asserted by
+script on creation". That was a one-time check, not a test. By 2026-12-26 two docs created later
+were unlisted: `runtime/DURABLE_STATE_OWNERSHIP_CONTRACT.md` and `governance/AGENT_EXPERIENCE.md`.
+The second is one that CLAUDE.md tells every agent to grep first. No test or CI step reads
+`docs/README.md`.
+
+**Fix shape:** add a unit test that globs `docs/{runtime,operations,governance}/*.md` and asserts
+each filename appears as a link target in `docs/README.md`. For a liveness control, assert the
+glob is non-empty, and confirm the test fails when one row is removed. Add a second check that
+every relative link in the README resolves.
