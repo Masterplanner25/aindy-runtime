@@ -55,8 +55,9 @@ no `version`, and no `system`:
 }
 ```
 
-Consumers: `aindy-sdk` version checks. *(The platform SPA does not read it today —
-UI-BOOT-MODE-UNWIRED-1.)*
+Consumers: the app's deploy and inventory scripts (`runtime.boot_mode`). *(Corrected
+2026-12-26: this said "`aindy-sdk` version checks". `aindy-sdk` 1.2.1 never calls
+`/api/version`. The platform SPA does not read it today either (UI-BOOT-MODE-UNWIRED-1).)*
 
 **Test:** `tests/unit/test_cross_repo_compatibility.py::test_api_version_envelope_shape_stable_sdk`
 
