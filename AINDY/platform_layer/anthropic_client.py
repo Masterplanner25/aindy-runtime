@@ -80,6 +80,7 @@ class AnthropicLLMClient(LLMClient):
         from AINDY.config import settings
 
         self._api_key = api_key if api_key is not None else getattr(settings, "ANTHROPIC_API_KEY", "")
+        self._client_injected = client is not None
         self._default_model = (
             default_model or str(getattr(settings, "ANTHROPIC_MODEL", "") or "").strip() or DEFAULT_ANTHROPIC_MODEL
         )
@@ -110,6 +111,7 @@ class AnthropicLLMClient(LLMClient):
         max_tokens: int | None = None,
         **kwargs: Any,
     ) -> Any:
+        self._require_configured()
         # temperature is intentionally not accepted/forwarded — sampling params 400 on
         # current Claude models.
         params: dict[str, Any] = {
@@ -154,6 +156,19 @@ class AnthropicLLMClient(LLMClient):
 
     def is_available(self) -> bool:
         return bool(str(self._api_key or "").strip())
+
+    def is_configured(self) -> bool:
+        """DEC-155: credentials to call the provider, or an injected client (tests, FR-59)."""
+        # A client built without __init__ (tests set `_client` directly) counts as injected.
+        return getattr(self, "_client_injected", True) or self.is_available()
+
+    def _require_configured(self) -> None:
+        if not self.is_configured():
+            from AINDY.platform_layer.llm_client import LLMProviderNotConfiguredError
+
+            raise LLMProviderNotConfiguredError(
+                "anthropic has no API key configured; the call was not made"
+            )
 
 
 def get_anthropic_circuit_breaker() -> CircuitBreaker:

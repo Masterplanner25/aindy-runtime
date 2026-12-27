@@ -2777,3 +2777,16 @@ Measured 2026-12-25 against the app at `81c76c9`: its production code imported 2
 **Related Docs**
 - `CLAUDE.md` (Registry conventions; prefix registry); `TECH_DEBT.md`; `tests/unit/test_debt_registry_accuracy.py`
 
+### DEC-155
+**Status:** `accepted` (2026-12-27 — the owner: "skip the provider when no key is configured")
+
+**Decision — A provider with no API key configured is never called. Each provider client (OpenAI, DeepSeek, Azure OpenAI, Anthropic) refuses with `LLMProviderNotConfiguredError` before touching its SDK client, unless a client was injected (tests, FR-59 per-user keys). The breaker wrapper refuses first, so a missing key neither reserves budget nor counts toward opening the circuit. The refusal is not retryable. The embedding provider makes no external call at all for it, and the embedding sweep stops on the first one. On any other path it is recorded like a breaker refusal (DEC-151): `external.call.rejected`, operational class, with no audit failure.**
+
+**Why**
+Every client built its SDK client with a placeholder key (`missing-openai-api-key` and so on) when none was set, because the SDK constructors require one. Calls then went over the network anyway and came back 401. Seen live on 2026-12-27 on a server with no `OPENAI_API_KEY`: each memory write's embedding request was sent three times before the breaker opened. An operator who leaves a key empty expects nothing to be sent to that provider.
+
+**Declined:** removing the placeholder and constructing no SDK client when the key is empty. That changes when construction errors surface and touches every factory, while the guard at the call gives the same guarantee in one place per client. Also declined: making `generate_embedding` return a zero vector when unconfigured. That would store a meaningless embedding as if it were real; the node stays pending instead, as it does for any provider failure.
+
+**Related Docs**
+- `AINDY/platform_layer/llm_client.py` (`LLMProviderNotConfiguredError`, `client_is_configured`, `is_provider_unconfigured`); the four `*_client.py` (`is_configured`, `_require_configured`); `AINDY/memory/embedding_providers.py`, `embedding_service.py`, `embedding_jobs.py`; `AINDY/platform_layer/external_call_service.py`; `tests/unit/test_provider_unconfigured.py`; DEC-151
+

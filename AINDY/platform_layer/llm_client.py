@@ -16,6 +16,20 @@ class LLMCircuitOpenError(CircuitOpenError, LLMCallError):
     """Raised when the LLM circuit breaker rejects a call."""
 
 
+class LLMProviderNotConfiguredError(LLMCallError):
+    """Raised BEFORE a provider call when the provider has no credentials configured (DEC-155).
+
+    A provider with no API key used to be called anyway, with a placeholder key the SDK
+    constructor needs, so the request (and the text in it) went over the network and came
+    back 401. Now nothing is sent. Like ``LLMBudgetExceededError`` it is raised outside the
+    circuit breaker and never counts toward opening it, and like a breaker refusal it is
+    recorded as an operational ``external.call.rejected``, not an audit failure.
+    """
+
+    #: Retrying cannot help until an operator sets a key.
+    failure_class = "fatal"
+
+
 class LLMBudgetExceededError(LLMCallError):
     """Raised BEFORE a provider call when the caller's token budget would be exceeded.
 
@@ -53,6 +67,27 @@ def is_circuit_refusal(exc: BaseException | None) -> bool:
     ``CircuitOpenError``), so the check walks the chain. Bounded; never raises.
     """
     return any(isinstance(e, CircuitOpenError) for e in _walk_causes(exc))
+
+
+def is_provider_unconfigured(exc: BaseException | None) -> bool:
+    """True when the call was refused because the provider has no credentials (DEC-155),
+    anywhere down ``exc``'s causes. Bounded; never raises."""
+    return any(isinstance(e, LLMProviderNotConfiguredError) for e in _walk_causes(exc))
+
+
+def client_is_configured(client: Any) -> bool:
+    """Whether ``client`` has credentials to call its provider (DEC-155).
+
+    A client that does not say (no ``is_configured``) is treated as configured, so a test
+    double or a third-party registered provider keeps working unchanged.
+    """
+    check = getattr(client, "is_configured", None)
+    if check is None:
+        return True
+    try:
+        return bool(check())
+    except Exception:
+        return True
 
 
 def is_quota_exhausted(exc: BaseException | None) -> bool:
@@ -142,6 +177,12 @@ class CircuitBreakerLLMClient:
         from AINDY.platform_layer.llm_budget import llm_budget_reservation
         from AINDY.platform_layer.token_meter import METERED_METHODS
 
+        # DEC-155 — no credentials, no call: refuse before the budget reservation and outside
+        # the breaker, so a missing key neither spends budget nor opens the circuit.
+        if not client_is_configured(self._client):
+            raise LLMProviderNotConfiguredError(
+                f"{self._provider} has no API key configured; the call was not made"
+            )
         if getattr(func, "__name__", "") not in METERED_METHODS:
             # Not a token-spending call (an embedding, a listing): nothing to reserve against.
             return self._guarded_call(func, *args, **kwargs)
@@ -180,6 +221,9 @@ class CircuitBreakerLLMClient:
 
     def is_available(self) -> bool:
         return self._client.is_available()
+
+    def is_configured(self) -> bool:
+        return client_is_configured(self._client)
 
 
 # ECOGAP-3 Phase 2: extensible provider registry. Each factory returns an

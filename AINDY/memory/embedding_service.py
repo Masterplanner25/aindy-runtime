@@ -128,8 +128,15 @@ def generate_embedding(text: str) -> list:
             ) from e
         except Exception as e:
             last_exc = e
-            from AINDY.platform_layer.llm_client import is_quota_exhausted
+            from AINDY.platform_layer.llm_client import is_provider_unconfigured, is_quota_exhausted
 
+            if is_provider_unconfigured(e):
+                # DEC-155: no API key, so nothing was sent; another attempt cannot succeed.
+                embedding_generation_total.labels(outcome="failure").inc()
+                embedding_generation_latency_seconds.observe(time.perf_counter() - started_at)
+                raise EmbeddingFailedError(
+                    f"Embedding generation skipped: the provider has no API key configured: {e}"
+                ) from e
             if is_quota_exhausted(e):
                 # FR-72 (DEC-151): the account has no credits; another attempt cannot succeed.
                 embedding_generation_total.labels(outcome="failure").inc()
