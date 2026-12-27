@@ -1,13 +1,22 @@
 ---
 title: "Runtime Docset Governance"
-last_verified: "2026-08-13"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
-﻿# Runtime Docset Governance
+# Runtime Docset Governance
 
 This document defines how to interpret the `docs/runtime` docset when documents differ in age, scope, or claim strength.
+
+> **Re-verified 2026-12-26.** The precedence rules stand. The corrections, marked inline:
+> - **Scope:** this doc predates the 2026-09-13 split. "The docset" now means the live folders
+>   `runtime/`, `operations/` and `governance/`, plus the record folders `upgrades/`,
+>   `handoffs/`, `design/` and `tutorials/`. Every doc named below now has its folder.
+> - **Status vocabulary:** re-counted against every live doc.
+> - **Encoding:** an invisible byte-order mark before the title is removed.
+>
+> [`docs/README.md`](../README.md) is the index of the live docs.
 
 Its purpose is to prevent broader or older docs from silently overriding narrower, newer runtime-governance documents.
 
@@ -77,28 +86,33 @@ If newer support docs mark a mode unsupported, no older aspirational or architec
 The following documents are the governing layer for current runtime claims.
 
 ### Runtime Boundaries and Scope
-- `RUNTIME_BOUNDARY.md`
-- `RUNTIME_STABILITY_INDEX.md`
+- `runtime/RUNTIME_BOUNDARY.md`
+- `runtime/RUNTIME_STABILITY_INDEX.md`
 
 ### Security and Trust
-- `SECURITY_POSTURE.md`
-- `EXECUTION_INVARIANTS.md` where security-sensitive guarantees are involved
+- `runtime/SECURITY_POSTURE.md`
+- `runtime/EXECUTION_INVARIANTS.md` where security-sensitive guarantees are involved
 
 ### Runtime Status and Degraded Behavior
-- `DEGRADED_MODE_MATRIX.md`
-- `DEPENDENCY_CRITICALITY_MATRIX.md`
-- `PROFILE_SUPPORT_MATRIX.md`
-- `OPERATOR_RUNBOOK.md`
+- `operations/DEGRADED_MODE_MATRIX.md`
+- `operations/DEPENDENCY_CRITICALITY_MATRIX.md`
+- `operations/PROFILE_SUPPORT_MATRIX.md`
+- `operations/OPERATOR_RUNBOOK.md`
 
 ### Release and Verification Discipline
-- `RELEASE_GATES.md`
-- `TEST_STRATEGY.md`
-- `CHANGE_IMPACT_MATRIX.md`
-- `INCIDENT_CLASSIFICATION.md`
+- `governance/RELEASE_GATES.md`
+- `governance/TEST_STRATEGY.md`
+- `governance/CHANGE_IMPACT_MATRIX.md`
+- `operations/INCIDENT_CLASSIFICATION.md`
 
 ### Cross-Repo and Contract Discipline
-- `CROSS_REPO_COMPATIBILITY.md`
-- `DECISION_LOG.md`
+- `governance/CROSS_REPO_COMPATIBILITY.md`
+- `governance/DECISION_LOG.md`
+
+### Runtime Contracts (*added 2026-12-26*)
+- `runtime/*_CONTRACT.md` (execution, idempotency, sandbox, connector, durable-state ownership,
+  public API, SDK, UI, and so on). For the specific guarantee it covers, a contract doc is the
+  governing source, and it names the tests that pin it.
 
 These should be treated as the primary source for current runtime claim interpretation.
 
@@ -109,16 +123,16 @@ These should be treated as the primary source for current runtime claim interpre
 These documents remain useful, but should be interpreted through the governing layer above.
 
 ### High-Value But Potentially Broader Docs
-- `ARCHITECTURE.md`
-- `DEPLOYMENT_PROFILES.md`
-- `PUBLIC_RUNTIME_SURFACES.md`
-- `RUNTIME_ONLY_DEPLOYMENT.md`
-- `EXTENSION_TRUST_MODEL.md`
-- `SECURITY_POLICY.md`
-- `REPO_COMPATIBILITY_POLICY.md`
-- `DEGRADED_RUNTIME_MODES.md`
-- `AGENT_RUNTIME.md`
-- `CI_OWNERSHIP.md`
+- `runtime/ARCHITECTURE.md`
+- `operations/DEPLOYMENT_PROFILES.md`
+- `runtime/PUBLIC_RUNTIME_SURFACES.md`
+- `operations/RUNTIME_ONLY_DEPLOYMENT.md`
+- `runtime/EXTENSION_TRUST_MODEL.md`
+- `governance/SECURITY_POLICY.md`
+- `governance/REPO_COMPATIBILITY_POLICY.md`
+- `operations/DEGRADED_RUNTIME_MODES.md`
+- `runtime/AGENT_RUNTIME.md`
+- `governance/CI_OWNERSHIP.md`
 
 These docs may contain:
 
@@ -178,19 +192,19 @@ Use the governing docs when deciding:
 ### For Operators
 Prefer:
 
-- `OPERATOR_RUNBOOK.md`
-- `DEGRADED_MODE_MATRIX.md`
-- `DEPENDENCY_CRITICALITY_MATRIX.md`
-- `PROFILE_SUPPORT_MATRIX.md`
+- `operations/OPERATOR_RUNBOOK.md`
+- `operations/DEGRADED_MODE_MATRIX.md`
+- `operations/DEPENDENCY_CRITICALITY_MATRIX.md`
+- `operations/PROFILE_SUPPORT_MATRIX.md`
 
 Do not infer operational truth from architecture intent alone.
 
 ### For SDK/UI Consumers
 Prefer:
 
-- `CROSS_REPO_COMPATIBILITY.md`
-- `RUNTIME_STABILITY_INDEX.md`
-- `PUBLIC_RUNTIME_SURFACES.md` interpreted through the newer stability docs
+- `governance/CROSS_REPO_COMPATIBILITY.md`
+- `runtime/RUNTIME_STABILITY_INDEX.md`
+- `runtime/PUBLIC_RUNTIME_SURFACES.md` interpreted through the newer stability docs
 
 Do not rely on older implementation-oriented docs as compatibility guarantees.
 
@@ -199,20 +213,30 @@ Do not rely on older implementation-oriented docs as compatibility guarantees.
 ## Frontmatter `status` Vocabulary
 
 *Added 2026-08-13.* `Runtime Docs Validation` enforces that all five frontmatter keys are
-**present**; it does not constrain the value of `status`. Three values are in use, and this is
+**present**; it does not constrain the value of `status`. Three values are defined, and this is
 the whole vocabulary — do not invent a fourth without adding it here:
 
 | Value | Meaning | Example |
 |---|---|---|
 | `current` | Live guidance. The default, and what a reader should assume. | most of `docs/runtime/` |
 | `outdated` | Retained as an audit trail; its claims describe a past state and must not be acted on. | `docs/archive/PRE_SPLIT_MONOLITH_CHANGELOG.md` (pre-split monolith) |
-| `complete` | A one-time **plan** whose work is finished. Any rules it states may still be in force; its task lists are history, not a queue. | `RUNTIME_DOCSET_BOUNDARY.md` |
+| `complete` | A one-time **plan** whose work is finished. Any rules it states may still be in force; its task lists are history, not a queue. | `archive/RUNTIME_DOCSET_BOUNDARY.md` |
 
 `complete` exists because neither of the other two fits a finished plan: the work is not
 *ongoing* (so not `current`) and the reasoning is not *wrong* (so not `outdated`). Reading a
 completed plan as a to-do list is the specific failure it prevents.
 
 Because CI does not validate the value, a typo here is silent. Keep the set small.
+
+**Census, 2026-12-26** (`status:` in every `*.md` under the seven validated folders):
+- **177 docs** use `current`.
+- **One uses an undefined value:** `upgrades/APP_HANDOFF_v2.12.0.md` says `superseded`. No other
+  handoff does; older handoffs stay `current` as records. Leave it until `upgrades/` is reviewed.
+  It shows that the unvalidated value really does drift.
+
+In `docs/archive/` (unchecked by design), one doc is `complete` and one `outdated`, but **23 still
+say `current`**, the status they had before they were archived. `archive/README.md` is what marks
+them as history. Read archive frontmatter as the status at archive time, not as live guidance.
 
 ---
 
@@ -248,7 +272,7 @@ The goal is to stop documentation drift from turning into platform overclaim.
 
 This document should be read together with:
 
-- `DECISION_LOG.md`
+- `governance/DECISION_LOG.md`
 
 These answer different questions:
 
@@ -256,7 +280,7 @@ These answer different questions:
   was a 2026-05-31 snapshot whose reconciliation plan was executed the same day; both are in
   `docs/archive/`. For current alignment, `Runtime Docs Validation` and `docs/archive/README.md`'s
   archive passes are the record.)*
-- `DECISION_LOG.md`: which core runtime decisions are already accepted
+- `governance/DECISION_LOG.md`: which core runtime decisions are already accepted
 - *(`OPEN_QUESTIONS.md` — which important questions remain unresolved — is archived: all eleven
   were resolved by 2026-06-06. An open question now lives with the contract it concerns — e.g.
   `IDEMPOTENCY_CONTRACT.md` and `SANDBOX_CONTRACT.md` each end with *Open Operational Questions* —
