@@ -265,6 +265,7 @@ A soak assertion must not be stricter than the contract.
 - **SYSCALL-REF-SYNC-1** — P3: `SYSCALL_REFERENCE.md` claims registry-generated values; nothing checks it, and its payload tables drifted (`memory.write` `significance` is ignored).
 - **UI-BOOT-MODE-UNWIRED-1** — P3: the platform SPA mounts `SystemProvider skipBoot`, so `boot_mode` is always `"unknown"` and its runtime-only branches never run; the CI pin guards an unread field.
 - **NODUS-MEMORY-IMMEDIATE-1** — P3: guest `remember()` commits per call (a failed script keeps its nodes); the deferred-write path was never registered. Docs said deferred.
+- **RUNTIME-ONLY-UVICORN-1** — P3: `uvicorn AINDY.runtime_only:app` never sets `AINDY_BOOT_MODE`; from an apps checkout it boots the app profile. Only `aindy-runtime serve` selects runtime-only.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.

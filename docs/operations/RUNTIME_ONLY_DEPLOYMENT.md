@@ -1,12 +1,23 @@
 ---
 title: Runtime-Only Deployment
-last_verified: "2026-06-03"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Runtime-Only Deployment
 
+> **Re-verified 2026-12-26** against `AINDY/runtime_only.py`, `platform_layer/registry.py`,
+> `deployment_contract.py`, `runtime_agent_defaults.py` and `AINDY/route_inventory.json`
+> (136 routes, generated in runtime-only mode). The corrections, marked inline:
+> - **Activation:** the server is `aindy-runtime serve`; with no subcommand it prints help.
+>   `uvicorn AINDY.runtime_only:app` does not select runtime-only mode (RUNTIME-ONLY-UVICORN-1).
+> - **Entry points:** `aindy-runtime-api` no longer exists.
+> - **Agent routes:** the `/apps/agent/*` routes moved to the apps repo on 2026-06-06, so
+>   runtime-only mode mounts no route that creates an agent run.
+> - **Frontend:** the described client-shell behavior was the monolith's client. The shipped
+>   `/platform` SPA does not read `boot_mode` (UI-BOOT-MODE-UNWIRED-1).
+> - **Tools:** the baseline also registers the diagnostic `runtime.selftest` tool.
 
 This is the authoritative contract for running AINDY without loading any
 `apps/*` plugins.
@@ -33,12 +44,21 @@ Repository ownership:
 - the broader documentation split map lives in
   [Runtime Docset Boundary](../archive/RUNTIME_DOCSET_BOUNDARY.md)
 
-Use this mode through one of the supported first-class activation paths:
+Use this mode through one of the supported first-class activation paths
+(*corrected 2026-12-26*):
 
-- `aindy-runtime`
-- `python -m AINDY.runtime_only`
-- `uvicorn AINDY.runtime_only:app`
-- `AINDY_BOOT_MODE=runtime-only`
+- `aindy-runtime serve` (it sets `AINDY_BOOT_MODE=runtime-only` with `setdefault`, so an
+  explicit value still wins)
+- `python -m AINDY.runtime_only serve` (the same CLI)
+- `AINDY_BOOT_MODE=runtime-only` with any ASGI entry (`uvicorn AINDY.main:app` or
+  `uvicorn AINDY.runtime_only:app`)
+
+Bare `aindy-runtime` and `python -m AINDY.runtime_only` print help and exit 0.
+`uvicorn AINDY.runtime_only:app` **without** `AINDY_BOOT_MODE` is not runtime-only by
+construction. It returns `AINDY.main.app` unchanged, so it boots the app manifest if one is found
+(`AINDY_APP_PLUGIN_MANIFEST`, or `aindy_plugins.json` in the working directory). It falls back to
+the runtime manifest only when there is none (RUNTIME-ONLY-UVICORN-1). Set the variable explicitly
+on that path.
 
 The runtime-only contract is intentionally narrower than the default monolith
 profile. It is supported, but it is not the same thing as `default-apps`.
@@ -85,19 +105,21 @@ runtime manifest, even if no app manifest exists beside it.
 
 ## Packaged Runtime Use
 
-Canonical install command during the monolith transition:
+Canonical install command (*corrected 2026-12-26*; the editable install was the monolith-
+transition instruction):
 
-- `python -m pip install -e .`
+- `python -m pip install aindy-runtime` (released wheels on PyPI; the Docker image installs the
+  pinned wheel the same way)
+- `python -m pip install -e .` for a development checkout
 
-Canonical runtime-only entrypoints after installation:
+Canonical runtime-only entrypoint after installation:
 
-- `aindy-runtime`
-- `python -m AINDY.runtime_only`
-- `uvicorn AINDY.runtime_only:app`
+- `aindy-runtime serve`. The console script is the only one declared:
+  `aindy-runtime` → `AINDY.runtime_only:main`.
 
-Canonical generic API entrypoint after installation:
-
-- `aindy-runtime-api`
+*Corrected 2026-12-26:* `aindy-runtime-api` no longer exists. CI asserts that `aindy-runtime` is
+the only console script. The generic ASGI entry is `uvicorn AINDY.main:app`, and its profile
+follows the precedence above.
 
 When an apps repo depends on the installed runtime, app-profile boot
 should either:
@@ -117,23 +139,28 @@ role rather than an HTTP boot surface.
 
 ## Mounted Route Surface
 
-Runtime-only mode still mounts runtime-owned HTTP surfaces:
+Runtime-only mode still mounts runtime-owned HTTP surfaces. *Corrected 2026-12-26:* the
+generated list is `AINDY/route_inventory.json` (136 routes, checked by
+`scripts/check_route_inventory.py`); this is a summary of it.
 
-- `GET /health`
-- `GET /ready`
-- `GET /platform/*`
-- `POST /apps/agent/run`
-- `GET /apps/agent/tools`
-- `GET /apps/agent/trust`
-- `GET /apps/agent/suggestions`
-- `POST /apps/memory/recall`
-- `GET /apps/memory/nodes`
-- other runtime-owned `/apps/memory/*` and `/apps/coordination/*` routes
+- `GET /health` (and `/health/deep`, `/health/detail(s)`, `/health/domains`, `/health/sandbox`)
+- `GET /ready`, `GET /readiness`, `GET /api/version`
+- `/platform/*`, all methods (flows, observability, nodus, admin, agents, queue, keys, nodes,
+  webhooks, memory, effects, syscall(s), tenants, db, ops)
+- `/auth/*` (register, verify-email, login, logout, password, provider-keys, mcp-grants, admin)
+- `/watcher/signals`, `/watcher/keys`, `/automation/logs*`, `/client/error`, `/client/vitals`
+- `/apps/memory/*` (22 routes, including `POST /apps/memory/recall` and `/apps/memory/nodes`)
+- `/apps/coordination/*` (13 routes)
 
 What does not mount:
 
 - app routers contributed by `apps/*` bootstrap registration such as
   `/apps/tasks/*` or `/apps/social/*`
+- *corrected 2026-12-26:* `/apps/agent/*` (`run`, `runs`, `tools`, `trust`, `suggestions`,
+  approve/reject/recover/replay). These routes moved to the apps repo on 2026-06-06 (see
+  `ROUTE_OWNERSHIP_INVENTORY.md`). A runtime-only deployment can manage agent definitions
+  (`/platform/agents`) but has no HTTP route that creates an agent run.
+  `sys.v1.agent.execute` executes a run that is already approved; it does not create one.
 
 Important interpretation:
 
@@ -145,6 +172,13 @@ Important interpretation:
 This section is descriptive of current runtime-only presentation behavior. It is
 not the authoritative ownership boundary for UI concerns, which remains
 narrower in `RUNTIME_BOUNDARY.md`.
+
+> *Corrected 2026-12-26:* the client shell described below (with routes such as `/memory`,
+> dashboard, tasks, analytics, growth and ARM) was the monolith's client, which lives in the apps
+> repo. The runtime ships only the `/platform` operator SPA. That SPA mounts
+> `SystemProvider skipBoot`, so it reports `boot_mode` as `"unknown"`, and its runtime-only
+> branches never run (UI-BOOT-MODE-UNWIRED-1). Its last bullet still holds: `/platform` does not
+> depend on `identity/boot` to render. Read the rest as historical.
 
 Runtime-only mode is presented intentionally in the shipped client shell:
 
@@ -172,7 +206,8 @@ baseline only:
 - runtime-owned `memory.recall`
 - runtime-owned `memory.write`
 - default trigger evaluator
-- runtime capability definitions: `execute_flow`, `read_memory`, `write_memory`
+- runtime capability definitions: `execute_flow`, `read_memory`, `write_memory`, and
+  `runtime_selftest` (*added 2026-12-26*)
 - no-op completion hook
 - empty tool suggestions unless a plugin registers a suggestion provider
 
@@ -203,12 +238,17 @@ Supported tool catalog:
 
 - `memory.recall`
 - `memory.write`
+- `runtime.selftest`: a diagnostic that exercises the agent tool-execution path, with the
+  `runtime_selftest` capability (*added 2026-12-26*)
 
-These tools dispatch directly to runtime/kernel-owned memory syscalls with
+The two memory tools dispatch directly to runtime/kernel-owned memory syscalls with
 explicit capabilities:
 
-- `sys.v1.memory.read`
-- `sys.v1.memory.write`
+- `memory.recall` → `sys.v1.memory.read`
+- `memory.write` → `sys.v1.memory.write` (its `effect_syscall`, so the tool gate dedups it)
+
+All three are registered by `platform_layer/runtime_agent_defaults.py::register()`, but only if
+a plugin has not already registered a tool with the same name.
 
 Unsupported app-owned tools fail predictably because they are not registered.
 For example, `task.create` returns a normal tool-registry error instead of
