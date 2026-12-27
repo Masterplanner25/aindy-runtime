@@ -1,11 +1,20 @@
 ---
 title: "Error Handling Policy (runtime-owned)"
-last_verified: "2026-08-05"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Error Handling Policy (runtime-owned)
+
+> **Re-verified 2026-12-26** against `AINDY/exception_handlers.py`, `middleware.py`,
+> `platform_layer/log_config.py`, `llm_client.py` and `kernel/circuit_breaker.py`. The policy
+> rules stand. The corrections, marked inline:
+> - **§5 contract:** the §5 claim that *every* handler emits the contract was false. Five of the
+>   nine do not (ERROR-SHAPE-DRIFT-1, filed), and §6 now lists that as an open gap.
+> - **Request logging:** it lives in `AINDY/middleware.py::log_requests`, not in `main.py`.
+> - **Catch-all logging:** the catch-all logs no traceback.
+> - **§1:** a duplicated bullet is removed.
 
 This document distinguishes current behavior from required policy rules. It does not
 redesign the system and does not assume unimplemented mechanisms. Undefined behavior is
@@ -27,23 +36,24 @@ explicitly marked.
 - **There is a centralized error formatter.** `AINDY/exception_handlers.py`
   `register_exception_handlers(app)` is called unconditionally at `AINDY/main.py:81`, and
   registers nine handlers including a catch-all `app.add_exception_handler(Exception, ...)`.
+  Every handler first calls `classify_execution_failure(request, exc)`.
   Runtime-only mode is covered too: `AINDY/runtime_only.py` serves the same `AINDY.main:app`
   object. *(Corrected 2026-08-05 — this section previously said no such formatter existed and
   that unhandled exceptions returned FastAPI defaults. Both were false.)*
 - Typed handlers map infrastructure failures to deliberate status codes rather than a generic
   500: `QueueSaturatedError`, `MongoUnavailableError`, `CircuitOpenError`,
   `SATimeoutError` (pool exhaustion), `SAOperationalError` (database unavailable),
-  `RequestValidationError`, `RateLimitExceeded`, and `HTTPException`.
+  `RequestValidationError`, `RateLimitExceeded`, and `HTTPException`. Statuses: 429 for the
+  rate limit (slowapi's stock handler), `exc.status_code` for queue saturation (with
+  `Retry-After`), 503 for Mongo, database, pool exhaustion and an open circuit (with
+  `Retry-After` 30 / 10 / 60 s on the last three), 422 for validation, and 500 for the
+  catch-all.
 - Individual routes may still handle their own errors; `AINDY/routes/db_verify_router.py`
   carries no broad `try/except` and relies on the app-level handlers above.
 - `SyscallDispatcher.dispatch()` (`AINDY/kernel/syscall_dispatcher.py`) additionally wraps
   every handler in a uniform `{status, data, trace_id, duration_ms, error}` envelope, with
   explicit typed re-raises (e.g. `SyscallContractViolation`) placed *before* its
   belt-and-suspenders `except Exception`.
-- `SyscallDispatcher.dispatch()` (`AINDY/kernel/syscall_dispatcher.py`) is the exception:
-  it wraps every handler in a uniform `{status, data, trace_id, duration_ms, error}`
-  envelope, with explicit typed re-raises (e.g. `SyscallContractViolation`) placed *before*
-  its belt-and-suspenders `except Exception`.
 
 ### B. Policy Rules
 - 4xx errors are used for client/input/auth/validation issues.
@@ -93,16 +103,23 @@ explicitly marked.
 ### A. Runtime Implementation
 - Logging is configured in `AINDY/config.py`; `_build_log_handler` guards file-handler setup
   with `except OSError` so a read-only subprocess cwd (site-packages) never crashes logging.
-- `AINDY/main.py` logs requests and responses in middleware.
+- Requests and responses are logged by the `log_requests` middleware in `AINDY/middleware.py`,
+  which `main.py` registers through `register_middleware(app)`. It writes one JSON line per
+  request. *(Corrected 2026-12-26: this said `AINDY/main.py`.)*
 - **Structured logging is centralized.** `AINDY/platform_layer/log_config.py`
-  `configure_logging()` sets up the root logger, defaulting to JSON output in production
-  (`LOG_FORMAT=json` forces it in any environment). Runtime modules use the stdlib `logging`
+  `configure_logging()` sets up the root logger; `AINDY/startup.py` calls it at import. It
+  defaults to JSON output when `ENV` is `production`, `prod` or `staging`. `LOG_FORMAT=json`
+  forces JSON in any environment, and `LOG_FORMAT=text` forces plain text. Runtime modules use the stdlib `logging`
   module, never `print`.
 - **Stack-trace exposure is controlled.** `unhandled_exception_handler` logs the exception
   server-side, then returns a fixed
   `{"error": "internal_error", "message": "Internal server error", "details": null}` —
   the exception text never reaches the client. *(Corrected 2026-08-05: this section
   previously said neither was controlled at the code level.)*
+- *Corrected 2026-12-26:* the catch-all logs `logger.error("Unhandled error: %s", exc)` without
+  `exc_info`, so the **server-side** log of a 500 has no traceback either. The message also goes
+  to the `unhandled_request` error `SystemEvent`. The open circuit-breaker handler does send
+  `str(exc)` to the client, in its `detail` key (ERROR-SHAPE-DRIFT-1).
 
 ### B. Policy Rules
 - Severity levels:
@@ -115,8 +132,9 @@ explicitly marked.
 
 ## 5. Error Response Contract
 
-Required shape for API errors — **implemented and enforced app-wide** by the handlers in
-`AINDY/exception_handlers.py`:
+Required shape for API errors. It is implemented by **some** of the handlers in
+`AINDY/exception_handlers.py`, not all of them. *(Corrected 2026-12-26: this said "implemented
+and enforced app-wide".)*
 
 ```json
 {
@@ -132,8 +150,22 @@ Observed live against a running server (unauthenticated request to a protected r
 {"error": "http_error", "message": "Authentication required", "details": null}
 ```
 
-- Every registered handler emits this shape, including the catch-all for otherwise-unhandled
-  exceptions. A route that raises without its own `try/except` still produces the contract.
+- *Corrected 2026-12-26:* `HTTPException`, `RequestValidationError` and the catch-all emit
+  this shape, so a route that raises an unexpected exception without its own `try/except`
+  still produces the contract. **The other five handlers do not:**
+
+  | Handler | Body today |
+  |---|---|
+  | `RateLimitExceeded` (429) | slowapi stock: `{"error": "Rate limit exceeded: <limit>"}` |
+  | `QueueSaturatedError` | `{error, message}` |
+  | `MongoUnavailableError` (503) | `{error, message, hint}` |
+  | `SAOperationalError` / `SATimeoutError` (503) | `{error, message, retryable}` |
+  | `CircuitOpenError` (503) | `{error, message, detail, retryable}` |
+
+  Clients should key on `error` and the status code, and treat `details` as optional. Tracked
+  as ERROR-SHAPE-DRIFT-1.
+- Routes that build their own `JSONResponse` are outside the handlers entirely. For example,
+  `/ready` returns `{status, reason}` on 503.
 - The syscall envelope (`{status, data, trace_id, duration_ms, error}`) is a *different*,
   richer shape covering the dispatch surface. Both are intentional: the envelope carries
   execution metadata a caller needs (trace id, duration), the error contract is the HTTP
@@ -141,7 +173,13 @@ Observed live against a running server (unauthenticated request to a protected r
 
 ## 6. Known Gaps (runtime-scoped)
 
-**All three previously-listed gaps are closed** (verified against source 2026-08-05). They
+**Open (2026-12-26):**
+
+- **ERROR-SHAPE-DRIFT-1.** Five of the nine handlers deviate from the §5 shape (table in §5),
+  and the catch-all logs no traceback. The §5 claim that every handler emitted the contract
+  hid this.
+
+**Closed:** all three gaps listed on 2026-08-05 (verified against source that day). They
 are retained here, struck through, because a "Known Gaps" list that silently loses entries
 is indistinguishable from one that was never re-checked — and because a reader who saw the
 old list might otherwise set out to fix something already fixed.
@@ -155,8 +193,7 @@ old list might otherwise set out to fix something already fixed.
   **Closed on both counts** — `log_config.configure_logging()` (JSON by default in
   production) and `unhandled_exception_handler`'s fixed generic response body.
 
-No runtime-scoped gaps are currently open in this area. If you find one, add it here rather
-than to a commit message.
+If you find another gap, add it here rather than to a commit message.
 
 ## App-owned implementation (aindy-apps-monolith)
 

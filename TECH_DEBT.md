@@ -18395,3 +18395,40 @@ still wins. Add a test that imports `AINDY.runtime_only:app` with an app manifes
 directory and asserts `boot_mode == "runtime-only"`; first run it on the unfixed code as a
 liveness check, where it must fail. Until then, the corrected doc says to set
 `AINDY_BOOT_MODE=runtime-only` explicitly on that path.
+
+---
+
+## ERROR-SHAPE-DRIFT-1 — five of the nine app-level exception handlers do not emit the `{error, message, details}` contract `ERROR_HANDLING_POLICY.md` §5 said every handler emits 🟡 P3 (found 2026-12-26, verifying `ERROR_HANDLING_POLICY.md`)
+
+**Status: OPEN.**
+
+`ERROR_HANDLING_POLICY.md` §5 said the §5 shape is *"implemented and enforced app-wide"* and that
+*"every registered handler emits this shape"*. Read against `AINDY/exception_handlers.py::register_exception_handlers`:
+
+| Handler | Body | Deviation |
+|---|---|---|
+| `HTTPException`, `RequestValidationError`, catch-all `Exception` | `{error, message, details}` | none |
+| `RateLimitExceeded` | slowapi's stock `_rate_limit_exceeded_handler`: `{"error": "Rate limit exceeded: <limit>"}` | no `message`/`details`; `error` is prose, not a code |
+| `QueueSaturatedError` | `{error, message}` | no `details` |
+| `MongoUnavailableError` | `{error, message, hint}` | no `details`; extra top-level key |
+| `SAOperationalError`, `SATimeoutError` | `{error, message, retryable}` | no `details`; extra top-level key |
+| `CircuitOpenError` | `{error, message, detail, retryable}` | `detail` (singular) carries `str(exc)` to the client |
+
+The catch-all also logs `logger.error("Unhandled error: %s", exc)` without `exc_info`, so the
+server-side log of a 500 has no traceback. Only the emitted `SystemEvent` has the message.
+
+**Consumers, so a fix does not break one:**
+- `aindy-sdk` (`exceptions.py`) reads `detail`, then `error`, then `message`. Against the contract
+  shape it therefore surfaces the *code* (`http_error`) rather than the message. That is an
+  SDK-side ordering problem; it is worth raising in an SDK handoff, not a runtime fix.
+- The app may read `retryable` and `Retry-After`. Census the app and ui-kit before moving any key.
+
+**Fix shape:**
+- Register a runtime 429 handler that emits `{error: "rate_limited", message, details: {limit}}`
+  and keeps slowapi's header injection.
+- Fold `hint`, `retryable` and the circuit `detail` under `details`. Keep `retryable` at the top
+  level as well for one release, since it is additive.
+- Add `exc_info=exc` to the catch-all's log call.
+- Pin it with a test that raises each registered exception type through a real route and asserts
+  the three keys. The census of handlers must be derived from `register_exception_handlers`,
+  never hand-listed.
