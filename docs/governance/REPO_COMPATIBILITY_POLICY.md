@@ -16,8 +16,7 @@ owner: "platform-team"
 > - **`/api/version`:** "nothing downstream fetches `/api/version`" was too strong.
 > - **Release step:** the staged-release step claimed a downstream confirmation that does not
 >   happen.
-> - **Policy violation:** `aindy-sdk` violates the upper-bound rule (see **Current
->   Declarations**).
+> - **Current Declarations:** a table of what each consumer actually declares is added.
 
 This document defines the high-level compatibility policy across the current
 repo split:
@@ -69,12 +68,15 @@ Rules:
 |---|---|---|
 | `aindy-apps-monolith` | `aindy-runtime[mcp,security]>=2.46.0,<3.0`, plus `constraints.txt` pin `==2.46.0` | yes |
 | Claw | `aindy-runtime>=2.46.0,<3.0` | yes |
-| `aindy-sdk` 1.2.1 | `aindy-runtime>=2.22.0` | **no: no upper bound** |
+| `aindy-sdk` 1.2.1 | nothing (`dependencies = []`; a stdlib-only HTTP client). `aindy-runtime>=2.22.0` appears only in its **`test` extra** | n/a |
 | `aindy-ui-kit` | none (npm package; it is coupled by HTTP routes, not a Python dependency) | n/a |
 
-The SDK's unbounded requirement means a 3.0 runtime would install beside it without complaint.
-The SDK is not a plugin, so the runtime-side check below never sees it. The fix is an SDK
-release that adds `,<3.0`. Raise it with the SDK, not here.
+*Corrected 2026-12-26 (same day):* an earlier version of this table called the SDK's
+`>=2.22.0` a policy violation. It is not. Like the ui-kit, the SDK is coupled to the runtime by
+HTTP, not by a Python dependency, and states its minimum runtime in its README (for example "the
+watcher key needs runtime 2.31.4 or later"). The test extra is unbounded **on purpose**: the SDK's
+`tests/test_wire_contract.py` installs the latest runtime and validates every payload against
+its schemas, so a 3.0 runtime shows up first as a red SDK contract test.
 
 ## Runtime Compatibility Boundary
 
