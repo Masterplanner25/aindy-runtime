@@ -1,6 +1,6 @@
 ---
 title: "Runtime Release Checklist"
-last_verified: "2026-12-11"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -11,16 +11,28 @@ Operational verification checklist for each `aindy-runtime` release.  Run these 
 against the built artifact in a clean environment before publishing.  This is a
 verification checklist — not a release-gate policy (see `RELEASE_GATES.md` for that).
 
+> **Re-verified 2026-12-26** against the CLI, `health_router.py`, a live `/api/version`, the
+> watcher request model, the workflows and the tests named below. The corrections, marked inline:
+> - **Required checks:** there are twelve now, not three.
+> - **Registry floor:** the syscall registry floor is 24, not 22.
+> - **`/api/version` query:** it is now a bare-body query; it read a `.data` envelope that no
+>   longer exists.
+> - **Watcher payload:** it is now a `signals` batch.
+> - **Unit-suite note:** the "9 known failures" note is removed.
+> - **Scope test:** its renamed test is named.
+> - **Boot Smoke:** the step that expected one spurious failure after publish is retired.
+>
 > **Before tagging or bumping the version:** confirm the full CI pipeline has passed on
-> the exact commit being tagged — not just the three required branch-protection checks
-> (Lint, Docs Validation, Runtime Contracts).  The full pipeline includes:
+> the exact commit being tagged. *(Corrected 2026-12-26: this said only three checks were
+> required.)* All **twelve** checks are required on `main` (see `CI_OWNERSHIP.md` §Workflow
+> Inventory), so a merged release PR has passed them, but confirm them on the **tag commit**
+> itself (§16a: compare trees after a squash merge). Among them:
 >
 > - `Integration Tests (PostgreSQL + Redis)` — Alembic migration + integration suite
 > - `Platform UI Build` — Vite build produces a clean dist
 > - `Runtime Package Build` — wheel builds and passes `twine check`
 > - `Install Smoke Test` — wheel installs cleanly, entry points and sandbox surface verified
->
-> All four must be green on the release commit before creating the tag.
+> - `Upgrade Path Guard` and its `Negative control` — see Release Notes Verification below
 
 ---
 
@@ -37,8 +49,11 @@ python scripts/check_schema_version.py
 ### 2. Unit Test Suite
 
 ```bash
-pytest tests/unit/ -q
-# Expected: 0 failures (9 known CLI subprocess failures are pre-existing — binary not on PATH)
+pytest -m runtime_only -q        # exactly what CI's Runtime Contracts runs
+# Expected: 0 failures.
+# (Corrected 2026-12-26: a "9 known CLI subprocess failures" note is removed. The CLI-subprocess
+#  tests — test_runtime_cli, test_runtime_packaging, test_debt_compat1_consumer_range,
+#  test_settle_stale_job_units — pass locally once the package is installed editable.)
 ```
 
 ### 3. Build Artifacts
@@ -85,7 +100,7 @@ curl -s http://localhost:8000/health/deep | jq '.checks | keys'
 # Expected: includes "database", "nodus", "syscall_registry"
 
 curl -s http://localhost:8000/health/deep | jq '.checks.syscall_registry'
-# Expected: {"status": "ok", "count": >= 22, "minimum_expected": 22}
+# Expected: {"status": "ok", "count": >= 24, "minimum_expected": 24}   (corrected 2026-12-26: was 22)
 # (SYSCALL_REGISTRY_MIN_COUNT — the floor; grows as syscalls are added.)
 ```
 
@@ -93,19 +108,24 @@ curl -s http://localhost:8000/health/deep | jq '.checks.syscall_registry'
 
 ```bash
 curl -s http://localhost:8000/api/version | jq '{
-  version: .data.version,
-  boot_mode: .data.system.runtime.boot_mode,
-  breaking_change_policy: .data.compatibility.breaking_change_policy,
-  min_client_version: .data.compatibility.min_client_version
+  version: .compatibility.runtime_package.version,
+  api_version: .api_version,
+  boot_mode: .runtime.boot_mode,
+  breaking_change_policy: .breaking_change_policy,
+  min_client_version: .min_client_version,
+  recommended: .compatibility.apps_repo_contract.recommended_runtime_requirement
 }'
-# Expected: all fields non-empty; boot_mode is "runtime-only" in platform-only profile
+# Expected: all fields non-empty; version is the release; boot_mode is "runtime-only" in
+# platform-only profile; recommended is ">=2.0,<3.0" on 2.x.
+# (Corrected 2026-12-26: the body is bare — there is no `.data` envelope, and the old paths
+#  all returned null. Checked against a live /api/version on 2.46.0.)
 ```
 
 ### 8. Syscall Registry Count
 
 ```bash
 curl -s http://localhost:8000/health/deep | jq '.checks.syscall_registry.count'
-# Expected: integer >= 22 (SYSCALL_REGISTRY_MIN_COUNT)
+# Expected: integer >= 24 (SYSCALL_REGISTRY_MIN_COUNT; corrected 2026-12-26: was 22)
 ```
 
 ### 9. Readiness Gate
@@ -122,9 +142,13 @@ curl -o /dev/null -w "%{http_code}" http://localhost:8000/ready
 curl -s -X POST http://localhost:8000/watcher/signals \
   -H "X-API-Key: $AINDY_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"signal_type": "activity.detected", "user_id": "test-uid", "metadata": {}}' \
-  | jq '.status'
-# Expected: "ok" or validation error (not 404)
+  -d '{"signals": [{"signal_type": "heartbeat", "session_id": "smoke", "timestamp": "2026-01-01T00:00:00Z", "app_name": "smoke", "activity_type": "idle"}]}' \
+  -o /dev/null -w "%{http_code}\n"
+# Expected: not 404 — the route is mounted.
+# (Corrected 2026-12-26: the body is a `signals` batch — see `SignalBatch` in
+#  `routes/watcher_router.py`; the old flat payload always got 422. On a bare runtime a valid
+#  batch answers 500, because the ingest flow is app-registered (WATCHER-FLOW-OWNERSHIP-1); on
+#  the app's stack it answers 2xx.)
 ```
 
 ### 11. Platform SPA
@@ -148,8 +172,10 @@ docker compose ps
 docker compose exec api aindy-runtime --version
 # Expected: version string
 
-docker compose logs api 2>&1 | grep -E "startup complete|boot_mode"
-# Expected: startup complete message present
+curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/ready
+# Expected: 200 once startup is complete.
+# (Corrected 2026-12-26: this grepped the logs for "startup complete", which the runtime never
+#  logs; it publishes startup_complete=True to its state, and /ready is the observable form.)
 ```
 
 ---
@@ -199,7 +225,7 @@ re-certify the macOS Docker backend (C3 Phase 4). Not a per-release gate.
 
 ```bash
 pytest -m sandbox_escape -v
-# Expected: all non-skipped tests PASS (17 total, 0 FAIL)
+# Expected: all non-skipped tests PASS (17 total, 0 FAIL — still 17 on 2026-12-26)
 # Skips are acceptable for Linux-kernel-only tests on non-Linux Docker backends.
 # FAIL on any test = release is blocked until root cause is resolved and re-run passes.
 ```
@@ -338,8 +364,10 @@ deployment that introduces TLS termination.
   the user row, so the exposed callers are almost always **platform API keys**, and *"no session
   is affected"* is not the same claim as *"no caller is affected"*.
 
-  A new gate is at its least proven when it is newest: `test_every_enforced_scope_is_held_by_an_ordinary_session`
-  fails in CI if a gate an ordinary user cannot satisfy is added, but it says nothing about the
+  A new gate is at its least proven when it is newest:
+  `test_no_route_enforces_a_scope_nobody_can_satisfy` (`tests/unit/test_jwt_scope_enforcement.py`;
+  renamed in #465 from `test_every_enforced_scope_is_held_by_an_ordinary_session`, corrected
+  2026-12-26) fails in CI if a gate nobody who can reach the route can satisfy is added, but it says nothing about the
   keys an operator issued last year.
 - [ ] **★ If a first-party ecosystem pin moved, all FOUR sites moved with it.**
 
@@ -442,7 +470,9 @@ deployment that introduces TLS termination.
 - [ ] Compatibility window stated for `aindy-sdk` and `aindy-ui-kit`
 - [ ] TECH_DEBT.md updated for any newly closed or opened entries
 - [ ] `sandbox_escape_test_posture()["posture"] == "all_pass"` for this release platform
-- [ ] **After the tag publishes: expect ONE spurious `Boot Smoke` failure on the next push to
+- [ ] *(Retired 2026-12-26: `smoke-postgres.yml` now retries the install ten times, 30 s apart, on
+  PyPI index lag — EXP-006, Guarded. Read the attempt number for the gate entry; act only if all
+  ten fail. The original text is kept below.)* **After the tag publishes: expect ONE spurious `Boot Smoke` failure on the next push to
   `main`, and re-run it.** The job's own *"is this version published?"* step reads PyPI's **JSON
   API**, while `pip` resolves against the **simple index** — different endpoints with different
   CDN propagation. For a couple of minutes after publish the check says "published, proceed" and

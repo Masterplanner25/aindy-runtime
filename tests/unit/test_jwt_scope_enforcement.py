@@ -11,7 +11,7 @@ enforce a scope at all, and the only three scopes any of them require — `flow.
 `flow.execute`, `memory.read` — are in the ordinary session set. So every signed-in user still
 passes every currently-enforcing route.
 
-`test_every_enforced_scope_is_held_by_an_ordinary_session` is that argument as an executable
+`test_no_route_enforces_a_scope_nobody_can_satisfy` (formerly `test_every_enforced_scope_is_held_by_an_ordinary_session`) is that argument as an executable
 assertion. If someone later adds an `enforce_api_key_scope(Scopes.MEMORY_DELETE)` to a route
 the SPA calls, it fails **here** rather than as a 403 in someone's browser.
 
@@ -182,7 +182,7 @@ def _scan_enforcement_sites(source: str) -> list[tuple[str, ...]]:
     """Every `enforce_api_key_scope(...)` call in `source`, as its tuple of `Scopes` attrs.
 
     Paren-balanced so it survives multi-line calls and the any-of form. A flat regex does not:
-    see the note in `test_every_enforced_scope_is_held_by_an_ordinary_session`.
+    see the note in `test_no_route_enforces_a_scope_nobody_can_satisfy`.
     """
     import re
 
