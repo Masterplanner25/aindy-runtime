@@ -54,20 +54,19 @@ from typing import Any, Optional, Sequence
 #: never sees it — a handler must not have to widen its own schema in order to report the truth.
 OUTCOME_KEY = "_outcome"
 
-ENVELOPE_STATUS_SUCCESS = "success"
-ENVELOPE_STATUS_PARTIAL = "partial"
-ENVELOPE_STATUS_UNKNOWN = "unknown"
-ENVELOPE_STATUS_ERROR = "error"
+# SYSCALL-STATUS-ENUM-1 — one vocabulary: these are `SyscallResponseStatus`'s values, which is
+# what `CONDITION_CODES.md` tells consumers to import. Before 2026-12-27 the enum named only two.
+from AINDY.kernel.condition_codes import SyscallResponseStatus as _Status  # noqa: E402
+
+ENVELOPE_STATUS_SUCCESS = _Status.SUCCESS.value
+ENVELOPE_STATUS_PARTIAL = _Status.PARTIAL.value
+ENVELOPE_STATUS_UNKNOWN = _Status.UNKNOWN.value
+ENVELOPE_STATUS_ERROR = _Status.ERROR.value
 
 #: Every value the envelope's ``status`` may hold. ★ A consumer must treat an unrecognised value
 #: as *not success* and reconcile. That is the documented contract, and it is also what every
 #: in-runtime consumer already does — see the module docstring.
-ENVELOPE_STATUSES = frozenset({
-    ENVELOPE_STATUS_SUCCESS,
-    ENVELOPE_STATUS_PARTIAL,
-    ENVELOPE_STATUS_UNKNOWN,
-    ENVELOPE_STATUS_ERROR,
-})
+ENVELOPE_STATUSES = frozenset(status.value for status in _Status)
 
 #: The values a handler may *claim*. ``success`` is the default and needs no claim; ``error`` is
 #: the dispatcher's own path (a handler signals failure by raising). Allowing either here would

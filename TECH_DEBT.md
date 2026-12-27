@@ -18592,7 +18592,14 @@ diverge. Add a unit test per profile that compares `requires` with `required_dep
 
 ## SYSCALL-STATUS-ENUM-1 — `SyscallResponseStatus` names two envelope statuses; the dispatcher emits four 🟡 P3 (found 2026-12-27, verifying `CONDITION_CODES.md`)
 
-**Status: OPEN.**
+**Status: CLOSED (2026-12-27, #1195).** `SyscallResponseStatus` gains `PARTIAL` and `UNKNOWN`.
+`kernel/syscall_outcome.py` now builds `ENVELOPE_STATUS_*`, which stay plain strings, and
+`ENVELOPE_STATUSES` from the enum, so the two cannot diverge. `test_syscall_status_vocabulary.py`
+pins the equality, the plain-string constants and the handler claims. The four values join the
+removal guard in `test_cross_repo_compatibility.py` (`_STABLE_SYSCALL_RESPONSE_STATUSES`). All
+four new checks fail on the old enum. What remains: nothing. Unreleased until the next release.
+
+*The original finding follows.*
 
 `kernel/condition_codes.py::SyscallResponseStatus` is documented as "Top-level status field in
 every SyscallDispatcher response envelope". It has `SUCCESS` and `ERROR`. EFFECT-PARTIAL-1 added
