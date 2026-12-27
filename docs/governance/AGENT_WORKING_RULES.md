@@ -17,7 +17,7 @@ This document defines enforceable collaboration boundaries for AI agents operati
 > - **§7:** it required updating two docs this repo does not have. It now names the ones that
 >   exist here, and the decision and changelog protocols.
 > - **`CODEX.md`:** it promised a section here on "how to behave at a boundary you cannot
->   resolve", which never existed. It now describes the §8 proposal-first rule instead.
+>   resolve", which never existed. The owner then had it written: **§8a** (DEC-153).
 
 > **How this is reached.** [`CLAUDE.md`](../../CLAUDE.md) is the authoritative
 > agent-instruction surface and links here from its header; `CODEX.md` is a pointer to
@@ -133,6 +133,29 @@ The proposal must include:
 - A structured change plan.
 - Impact analysis on invariants in `docs/governance/INVARIANTS.md` _(runtime half; app-domain invariants in aindy-apps-monolith)_.
 - Migration and API contract implications.
+
+## 8a. At a Boundary You Cannot Resolve
+
+*Added 2026-12-26 (DEC-153).* When an agent reaches a point it cannot settle from the request, the
+code, these rules or `CLAUDE.md`, it **stops and says so**. It does not guess, widen its own
+scope, or pick the convenient reading. That covers:
+- a change that may need approval under §1 or §3, or a written proposal under §8, when it is unclear which;
+- two sources that disagree (a doc and the code, two docs, the request and a rule);
+- a finding that turns out to be outside the task (a defect, a security problem, a stale claim);
+- something the agent wrote earlier that turns out to be wrong.
+
+What it does instead:
+- **Name the boundary** in a sentence or two: what it found, why it cannot settle it, and what
+  each option would do. Give a recommendation when it has one.
+- **Leave the disputed thing as it is.** Do the rest of the task, and do not act on the open
+  point until the owner answers. A finding outside the task goes where it belongs (a
+  `TECH_DEBT.md` entry, or a private advisory for a security problem), not into the current change.
+- **Correct its own mistake openly**: say what was wrong, fix it in the next change, and mark the
+  correction there. Never quietly rewrite it.
+- **Record the answer** where it binds: a `DEC-NNN` for a decision, or the doc or rule it settles.
+
+Why: a guess at a boundary turns into an unapproved change that looks approved, and a correction
+nobody sees reads as if the original had been right.
 
 ## 9. Non-Goals
 
