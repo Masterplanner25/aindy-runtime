@@ -267,7 +267,8 @@ As of 2026-12-26 the runtime owns **39 tables** in `Base.metadata`. *Corrected
 by hand; to re-derive it, enumerate `Base.metadata.tables` after importing
 `AINDY.db.model_registry` and `AINDY.memory.memory_persistence`. (The hand-copied
 `_RUNTIME_TABLES` lists that drive autogenerate drift the same way:
-ALEMBIC-TABLE-LIST-1.)
+ALEMBIC-TABLE-LIST-1.) *Updated 2026-12-27:* `AINDY.db.model_registry.runtime_owned_table_names()`
+now returns the 39 names directly, and `runtime_alembic_table_names()` the 37 that Alembic tracks.
 
 The Memory Bridge models (`memory_nodes`, `memory_links`) are detailed in §5.
 

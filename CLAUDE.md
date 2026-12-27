@@ -250,7 +250,7 @@ A soak assertion must not be stricter than the contract.
 ### Open — P2 and below
 
 - **API-CONTRACT-UNENFORCED-1** — P2: the app's imports outran `PUBLIC_API_CONTRACT.md` (24 undeclared, classified by DEC-152); nothing checks app → runtime imports. Open for the app-side guard; ask in the next APP_HANDOFF.
-- **ALEMBIC-TABLE-LIST-1** — both repos' hand-copied `_RUNTIME_TABLES` drifted: runtime's lacks 5 of its own tables, app's lacks 6 (+ `memory_nodes`). Add a new runtime table to both until derived.
+- **ALEMBIC-TABLE-LIST-1** — runtime's `_RUNTIME_TABLES` is derived (`model_registry.runtime_alembic_table_names()`, 12-27); the app's copy still lacks 6 (+ `memory_*`). Tell the app about a new runtime table until it imports `runtime_owned_table_names()`.
 - **SIGNING-TRUST-SOURCE-1** — P2: plugin signing can't be enabled; only tests call `register_trusted_key`, so `AINDY_REQUIRE_SIGNED_PLUGINS` on production refuses every external artifact. Fails closed.
 - **EXT-CAP-POLICY-DRIFT-1** — the extension capability policy on `/api/version` says writes are denied (a per-call temp dir is writable) and lists two capabilities no surface supports.
 - **SYSCALL-STABILITY-2** — `SyscallEntry.stable` defaults `True`: a new syscall is advertised stable unless its author opts out (15 of 24 today).

@@ -40,41 +40,11 @@ target_metadata = Base.metadata
 # Runtime-owned table names — used by include_object to exclude monolith
 # app tables from runtime Alembic autogenerate.
 # ---------------------------------------------------------------------------
-_RUNTIME_TABLES = {
-    "agent_capability_mappings",
-    "agent_events",
-    "agent_registry",
-    "agent_runs",
-    "agent_steps",
-    "agent_trust_settings",
-    "agents",
-    "background_task_leases",
-    "capabilities",
-    "dynamic_flows",
-    "dynamic_nodes",
-    "effect_records",
-    "event_edges",
-    "event_outcomes",
-    "execution_units",
-    "flow_history",
-    "flow_runs",
-    "job_logs",
-    "memory_metrics",
-    "memory_node_history",
-    "memory_trace_nodes",
-    "memory_traces",
-    "nodus_scheduled_jobs",
-    "nodus_trace_events",
-    "platform_api_keys",
-    "request_metrics",
-    "system_events",
-    "system_health_logs",
-    "system_state_snapshots",
-    "user_identity",
-    "users",
-    "waiting_flow_runs",
-    "webhook_subscriptions",
-}
+# ALEMBIC-TABLE-LIST-1: derived from the models, never hand-copied. The hand copy this replaced
+# lacked five tables the runtime's own migrations created and still listed one 0009 dropped.
+from AINDY.db.model_registry import runtime_alembic_table_names  # noqa: E402
+
+_RUNTIME_TABLES = set(runtime_alembic_table_names())
 
 
 def include_object(obj, name, type_, reflected, compare_to):

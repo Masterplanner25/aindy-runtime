@@ -59,9 +59,15 @@ ALL of the following criteria:
 >   `nodus_workflows` and `user_provider_keys`, which runtime migrations did create;
 > - it still lists `nodus_trace_events`, which migration `0009` dropped.
 >
-> That drift is ALEMBIC-TABLE-LIST-1. Until the list is derived from metadata, **add a new
+> That drift is ALEMBIC-TABLE-LIST-1. ~~Until the list is derived from metadata, **add a new
 > runtime table to `_RUNTIME_TABLES` by hand**, and tell the app, whose copy of the list must
-> match.
+> match.~~
+>
+> *Updated 2026-12-27 (ALEMBIC-TABLE-LIST-1, runtime half):* `_RUNTIME_TABLES` is now derived:
+> `runtime_alembic_table_names()` in `AINDY.db.model_registry` returns every model under
+> `AINDY/db/models/`, 37 tables, and excludes the two memory tables. The split above is unchanged.
+> `tests/unit/test_runtime_table_lists.py` guards it. A new runtime table needs no allowlist edit
+> here. Until the app imports `runtime_owned_table_names()`, tell the app.
 
 Examples of platform models: User, FlowRun, ExecutionUnit, SystemEvent,
 MemoryTrace, PlatformAPIKey, AgentRun, AgentStep,
@@ -114,8 +120,9 @@ If the change adds an Alembic revision, also bump `RUNTIME_ALEMBIC_HEAD_REVISION
 `AINDY/db/alembic_head.py`. The `alembic/` scripts directory is **not shipped in the
 wheel**, so `aindy-runtime bootstrap-schema` reads the head from that constant rather
 than from the scripts. `tests/unit/test_runtime_alembic_head.py` catches a forgotten bump.
-A new **table** also goes into `_RUNTIME_TABLES` in `alembic/env.py` (see the exception box
-above). Migrations must follow the blank-DB guard convention in CLAUDE.md
+~~A new **table** also goes into `_RUNTIME_TABLES` in `alembic/env.py` (see the exception box
+above).~~ *Corrected 2026-12-27:* `_RUNTIME_TABLES` is derived from the models now, so a new
+table needs no edit there; tell the app until it imports the runtime's list. Migrations must follow the blank-DB guard convention in CLAUDE.md
 (ALEMBIC-FRESH-DB-1).
 
 ### Adding a column to a model that already has rows
@@ -148,7 +155,8 @@ migrate ownership deliberately using the following process:
 1. Move the full class definition to the new owner package.
    Preserve `__tablename__` exactly unless a schema migration is intentional.
 2. Update model registration so Alembic and startup load the canonical owner. That includes
-   `_RUNTIME_TABLES` in both repos' `alembic/env.py` (ALEMBIC-TABLE-LIST-1).
+   `_RUNTIME_TABLES` in the app's `alembic/env.py` (the runtime's is derived since 2026-12-27;
+   ALEMBIC-TABLE-LIST-1).
 3. Update all `AINDY/`, app, and test imports to depend on the new owner.
 4. If compatibility is needed during the transition, leave a narrow shim in
    the old location that re-exports the canonical class.

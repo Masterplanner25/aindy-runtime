@@ -159,7 +159,7 @@ also carry runtime schema changes "as a dependency update". That is no longer ho
 | Version table | `alembic_version_runtime` | Alembic's default |
 | Owns | runtime tables | app tables |
 | Shipped | **not in the wheel** (only `AINDY*` is packaged); the head is the packaged constant `RUNTIME_ALEMBIC_HEAD_REVISION` in `AINDY/db/alembic_head.py` | in the app repo |
-| Keeps out the other's tables | `include_object` keeps only names in `_RUNTIME_TABLES` | `include_object` drops names in its own `_RUNTIME_TABLES` copy |
+| Keeps out the other's tables | `include_object` keeps only names in `_RUNTIME_TABLES`, **derived** from `runtime_alembic_table_names()` since 2026-12-27 | `include_object` drops names in its own `_RUNTIME_TABLES` copy (still hand-copied) |
 
 **The two `_RUNTIME_TABLES` lists are hand-copied** (the app's comment says to keep them in
 sync), and nothing checks them. Measured 2026-12-25 (`ALEMBIC-TABLE-LIST-1`):
@@ -168,6 +168,17 @@ sync), and nothing checks them. Measured 2026-12-25 (`ALEMBIC-TABLE-LIST-1`):
   sees changes to them; it still lists `nodus_trace_events`, dropped by `0009`;
 - the app's list also lacks `effect_records`, so app autogenerate treats six runtime tables, and
   `memory_nodes`, as its own. No app migration has touched them yet.
+
+*Updated 2026-12-27 (ALEMBIC-TABLE-LIST-1, runtime half):* the runtime's list is now derived, not copied.
+`AINDY.db.model_registry` has two public functions:
+- `runtime_alembic_table_names()`: the 37 tables runtime Alembic tracks, every model under
+  `AINDY/db/models/`;
+- `runtime_owned_table_names()`: those 37 plus `memory_nodes` and `memory_links`
+  (`create_all`-managed).
+
+`alembic/env.py` uses the first, and `tests/unit/test_runtime_table_lists.py` checks both
+against the model sources and the migrations. The app's copy remains. The app should replace it
+with `runtime_owned_table_names()`, which is the set it must exclude.
 
 **Blank-database and installed-wheel path:** `aindy-runtime bootstrap-schema` creates runtime
 tables from packaged ORM metadata (`AINDY/db/schema_contract.py`) and stamps
@@ -189,8 +200,10 @@ Operator surface (unchanged and verified):
   inside a `pg_tables` existence guard, ALEMBIC-FRESH-DB-1), with `RUNTIME_ALEMBIC_HEAD_REVISION`
   bumped and a schema-contract version bump. See CLAUDE.md § Alembic conventions and § Schema
   contract version protocol.
-- **Add a new runtime table to both `_RUNTIME_TABLES` lists** until `ALEMBIC-TABLE-LIST-1`
-  replaces them with something derived.
+- ~~**Add a new runtime table to both `_RUNTIME_TABLES` lists** until `ALEMBIC-TABLE-LIST-1`
+  replaces them with something derived.~~ *Updated 2026-12-27 (ALEMBIC-TABLE-LIST-1, runtime half):* the runtime's list picks up a new model on
+  its own. Until the app imports `runtime_owned_table_names()`, tell the app about a new runtime
+  table.
 - An app table changes only through an app migration.
 - A change that touches both needs a migration in each tree: they have separate version tables
   and run separately.
