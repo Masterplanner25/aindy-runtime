@@ -334,6 +334,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - Memory expansion's similar half on by default: DEC-150
 - A circuit refusal is not an audit event; the embedding sweep stops on one (FR-72): DEC-151
 - App import contract: five modules public, nineteen transitional: DEC-152
+- Agent rule: at a boundary it cannot resolve, stop and say so (AGENT_WORKING_RULES §8a): DEC-153
 
 ### Standing rule — not an item
 
