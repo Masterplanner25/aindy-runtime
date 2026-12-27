@@ -91,6 +91,7 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 | EXP-035 | A bug appears only in the installed wheel or the container, not in a checkout | Diagnosis · Docker | Verified |
 | EXP-036 | Unsure whether a route is live on the app: `/platform/...` answers 200 for anything | Diagnosis | Verified |
 | EXP-037 | `strong sandbox post-launch verification failed: isolation_state.import_guard_active, …` on an unrelated PR | CI · Flaky test | Verified |
+| EXP-038 | A flow step fails with `<name>() missing 1 required positional argument` (or `got an unexpected keyword argument`) while every unit test of the node is green | Testing · Runtime | Guarded |
 
 ---
 
@@ -492,3 +493,24 @@ nothing fails loudly. The `Dockerfile` carries the `--ignore-installed "packagin
   `test_plugin_host_attestation_kill.py`). A rerun is not a fix. For a new fake process, add the same stub.
 - **Evidence:** #1148's Runtime Contracts, 2026-12-26 (`main` green on the same code). Reproduced by having the stub
   return the unrelated-process evidence.
+
+## EXP-038 — A flow step fails with `<name>() missing 1 required positional argument` (or `got an unexpected keyword argument`) while every unit test of the node is green
+
+**Status:** Guarded · **Category:** Testing · Runtime
+
+- **Applies when:** you recently added a function near a node registered with `@register_node("…")` (or any
+  registering decorator: `@router.get`, `register_syscall`, …), and the error names a function that is not the node.
+- **Cause:** a decorator applies to the **next** `def`. Code inserted between `@register_node("nodus.execute")` and
+  `def nodus_execute_node(...)` registers the inserted function as the node. The flow engine resolves nodes by name
+  through `NODE_REGISTRY`, so every flow calls the wrong function with the node's `(state, context)` arguments. Tests
+  that import and call the node function directly never go through the registry, so they stay green. Only a path
+  that resolves the node by name fails, such as the Postgres integration suite or a real flow.
+- **Resolution:** move the helper above the decorator. Before inserting code above a `def`, look at the line above the
+  insertion point. When a node or route matters, assert the registry rather than the function:
+  `assert NODE_REGISTRY["nodus.execute"] is nodus_execute_node`.
+- **Guard:** `tests/unit/test_nodus_result_counters.py::test_the_nodus_execute_node_is_still_the_registered_node`
+  (fails, naming the inserted function, against the broken commit).
+- **Evidence:** #1193's second commit inserted `_effect_count` under `@register_node("nodus.execute")`. Integration
+  Tests failed with `_effect_count() missing 1 required positional argument: 'list_attr'` while
+  `test_identity_binding` (direct calls) passed. Fixed in #1193's third commit.
+
