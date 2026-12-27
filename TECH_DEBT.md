@@ -18595,3 +18595,33 @@ consumer that follows it is safe. A consumer that switches exhaustively on the e
 asserted equal to) `ENVELOPE_STATUSES`, so there is one vocabulary. Then add a test that the two
 sets are equal. Adding values is not a breaking change under the stability commitment.
 
+---
+
+## DEGRADED-MATRIX-UNMET-1 — two rows of `DEGRADED_MODE_MATRIX.md` describe readiness behaviour the runtime does not have 🟡 P3 (found 2026-12-27, verifying `DEGRADED_MODE_MATRIX.md`)
+
+**Status: OPEN.**
+
+`DEGRADED_MODE_MATRIX.md` calls itself an operational contract. Two of its rows are not met:
+
+1. **Required syscalls missing → `not_ready`.** `get_readiness_report()` (`health_service.py`) never
+   checks the syscall registry, and `ReadinessBlockerCode` has no code for it. The only signal is
+   `/health/deep`: `_check_syscall_registry_status()` reports `incomplete` when fewer than
+   `SYSCALL_REGISTRY_MIN_COUNT` syscalls are registered, and the overall status reads `degraded`.
+   A runtime whose domain-handler registration (Phase 8) failed part-way answers `/ready` 200.
+2. **Quota backend unavailable in production → fail-closed.** No fail-closed mode exists.
+   `ResourceManager.can_execute()` catches any Redis error, drops the client and counts in process,
+   in every environment. With N API processes, a tenant can then reach N × `MAX_CONCURRENT_PER_TENANT`.
+   `/health/deep` shows `quota_backend: degraded` only under `EXECUTION_MODE=distributed`; `/ready`
+   does not look.
+
+**Impact:** low. The first needs a broken boot, and the second is a concurrency limit, not an
+authority check. Both are exactly the "silent downgrade" the matrix exists to rule out, and both
+are invisible to an orchestrator that only polls `/ready`.
+
+**Fix:** decide per row, and record the choice as a DEC.
+- **Syscall row:** add a `syscall_registry` readiness blocker when the count is below the minimum
+  (cheap; the check exists).
+- **Quota row:** either add an opt-in fail-closed mode (refuse with 503 while the quota Redis is
+  down in `distributed-api`) or rewrite the row to say the fallback is per-process and is reported
+  only on `/health/deep`.
+
