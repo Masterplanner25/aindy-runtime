@@ -289,70 +289,6 @@ def _check_runtime_schema() -> None:
     except Exception as exc:
         logger.warning("[startup] Could not verify runtime schema: %s", exc)
 
-def _ensure_dev_api_key():
-    try:
-        from AINDY.platform_layer.api_key_service import hash_key
-        from AINDY.db.models.api_key import PlatformAPIKey
-        from AINDY.db.models.user import User   # âœ… ADD THIS
-        import uuid
-
-        db = SessionLocal()
-        try:
-            raw_key = settings.AINDY_API_KEY
-            if not raw_key:
-                logger.warning("No AINDY_API_KEY set; skipping dev key bootstrap")
-                return
-
-            key_hash = hash_key(raw_key)
-
-            existing = db.query(PlatformAPIKey).filter_by(key_hash=key_hash).first()
-            if existing:
-                user = db.query(User).filter(User.id == existing.user_id).first()
-                if user and not user.is_admin:
-                    user.is_admin = True
-                    db.commit()
-                    logger.info("Existing dev key user elevated to admin.")
-                logger.info("Dev API key already exists.")
-                return
-
-            # ðŸ”¥ ensure a valid user exists
-            user = db.query(User).first()
-            if not user:
-                user = User(
-                    id=uuid.uuid4(),
-                    email="dev@aindy.local",
-                    hashed_password="dev",
-                    is_active=True,
-                    is_admin=True,
-                )
-                db.add(user)
-                db.commit()
-                logger.info("Dev user created.")
-            elif not user.is_admin:
-                user.is_admin = True
-                db.commit()
-                logger.info("Dev user elevated to admin.")
-
-            dev_key = PlatformAPIKey(
-                key_hash=key_hash,
-                key_prefix=raw_key[:12],
-                name="dev-key",
-                user_id=user.id,
-                scopes=["platform.admin"],
-                is_active=True,
-            )
-
-            db.add(dev_key)
-            db.commit()
-            logger.info("Dev API key created and registered.")
-
-        finally:
-            db.close()
-
-    except Exception as e:
-        logger.warning(f"Dev API key bootstrap skipped (non-fatal): {e}")
-
-
 def _check_redis_available() -> bool:
     return check_redis_available(use_cache=False)
 
@@ -1124,11 +1060,6 @@ def _apply_registered_agents() -> None:
         logger.warning("[bootstrap] Registered agent upsert failed (non-fatal): %s", exc)
 
 
-def _bootstrap_dev_api_key() -> None:
-    if settings.ENV == "dev":
-        _ensure_dev_api_key()
-
-
 def _validate_queue_and_workers() -> None:
     if settings.is_prod and str(settings.OPENAI_API_KEY).startswith(_OPENAI_PROJECT_KEY_PREFIX):
         logger.warning(
@@ -1822,8 +1753,6 @@ async def lifespan(app: FastAPI):
     # learn at boot that runtime-sent mail is unconfigured, rather than when a locked-out
     # user's password reset fails closed.
     _report_email_channel()
-    # Phase 6: bootstrap development API key state.
-    _bootstrap_dev_api_key()
     # Phase 7: start background services and determine background role.
     _start_background_services(SessionLocal)
     enable_background = background_tasks_enabled()
