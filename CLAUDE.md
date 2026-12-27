@@ -50,7 +50,7 @@ Orientation only — the tagged per-file inventory is `docs/runtime/RUNTIME_MODU
 - **Syscalls (`sys.v1.domain.action`):** `kernel/syscall_dispatcher.py` is the single entry:
   registry check, capabilities, tenant isolation, quota, schema validation, idempotency gate for
   `EXACTLY_ONCE` (EffectRecord), OTel span, uniform `{status, data, trace_id, duration_ms, error}`.
-- **Flow WAIT/RESUME:** `FlowRun` is `pending → executing → waiting → completed/failed`. A WAIT is
+- **Flow WAIT/RESUME:** `FlowRun` is `running → executing → waiting → success/failed` (`completed` is legacy). A WAIT is
   triggered by `execution_gate.py`'s `{"status": "WAIT", "wait_for": …}` or the guest's
   `nodus_wait_requested` state flag — **there is no `sys.v1.event.wait` syscall** (24 in the
   registry; `event.emit` is the only `event.*`). The bus broadcasts by `run_id`, never a payload
