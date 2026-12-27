@@ -2763,3 +2763,17 @@ Measured 2026-12-25 against the app at `81c76c9`: its production code imported 2
 
 **Related Docs**
 - `docs/governance/AGENT_WORKING_RULES.md` §8a; `CODEX.md`; `CLAUDE.md` (header companion line)
+
+### DEC-154
+**Status:** `accepted` (2026-12-27 — the owner: "yes do the cleanup PR now")
+
+**Decision — the `TECH_DEBT.md` prefix registry in `CLAUDE.md` lists only items an agent must know before changing code: every P0–P2, and a P3 only when it is a trap (code that behaves differently from how it reads, or a change that would silently break something). A P3 that is doc drift or a test gap is filed in `TECH_DEBT.md` alone, with no `CLAUDE.md` line. Nine such lines filed during the 2026-12 docs pass were removed; their `TECH_DEBT.md` entries are unchanged.**
+
+**Why**
+`CLAUDE.md` is loaded into every session and has a 40 KB limit. The docs pass added a registry line for every finding, and the file reached about 39.6 KB, most of the growth being P3 doc-drift lines no agent needs before editing code. The owner asked why debt was being filed in `CLAUDE.md` at all, when `TECH_DEBT.md` is the record. Nothing required a line per item: `test_debt_registry_accuracy.py` checks only the lines that exist. Declined: dropping the registry entirely, because the P0–P2 lines and the trap lines are what stop an agent repeating a known mistake.
+
+**Kept as traps:** WATCHER-FLOW-OWNERSHIP-1, UI-BOOT-MODE-UNWIRED-1, NODUS-MEMORY-IMMEDIATE-1, RUNTIME-ONLY-UVICORN-1, AGENT-STATUS-CENSUS-1, SCOPE-NAMING-1. **Removed:** MEMORY-INGEST-UNREACHABLE-1, REHYDRATION-GUARD-TESTS-1, SYSCALL-REF-SYNC-1, ERROR-SHAPE-DRIFT-1, DOCS-INDEX-SYNC-1, AUDIT-DEAD-IGNORE-1, PROFILE-STABILITY-DRIFT-1, MACOS-SANDBOX-CERT-1, HOSTILE-PROFILE-REQUIRES-1 (and SYSCALL-STATUS-ENUM-1 was never added).
+
+**Related Docs**
+- `CLAUDE.md` (Registry conventions; prefix registry); `TECH_DEBT.md`; `tests/unit/test_debt_registry_accuracy.py`
+
