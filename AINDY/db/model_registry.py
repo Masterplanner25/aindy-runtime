@@ -46,6 +46,45 @@ import AINDY.db.models.waiting_flow_run  # noqa: F401
 import AINDY.db.models.webhook_subscription  # noqa: F401
 
 
+def runtime_owned_table_names() -> tuple[str, ...]:
+    """Every runtime-owned table, Alembic-tracked or ``create_all``-managed.
+
+    Public (ALEMBIC-TABLE-LIST-1): an app's ``alembic/env.py`` excludes exactly these from its
+    own autogenerate, instead of keeping a hand copy that drifts.
+    """
+    from AINDY.db.schema_contract import runtime_owned_table_names as _owned
+
+    return _owned()
+
+
+def runtime_alembic_table_names() -> tuple[str, ...]:
+    """The tables the runtime's own Alembic tree tracks (``alembic_version_runtime``).
+
+    Every model under ``AINDY.db.models``, found by walking the package: its ``__init__`` does
+    not import them all (``nodus_workflow``). The ``memory_persistence`` tables are runtime-owned
+    but ``create_all``-managed, so they are excluded (ALEMBIC-TABLE-LIST-1). Deliberately does
+    not import ``schema_contract`` or ``memory_persistence``: ``alembic/env.py`` may already hold
+    a stub ``memory_nodes`` table, which the real model would redefine.
+    """
+    import pkgutil
+
+    import AINDY.db.models as models_pkg
+    from AINDY.db.database import Base
+
+    for module in pkgutil.iter_modules(models_pkg.__path__):
+        importlib.import_module(f"{models_pkg.__name__}.{module.name}")
+    prefix = f"{models_pkg.__name__}."
+    return tuple(
+        sorted(
+            {
+                mapper.local_table.name
+                for mapper in Base.registry.mappers
+                if mapper.class_.__module__.startswith(prefix)
+            }
+        )
+    )
+
+
 def register_models(import_fn: Callable[[], Any]) -> Any:
     """Run an app-owned model import callback to populate shared metadata."""
     return import_fn()

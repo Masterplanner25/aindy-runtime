@@ -83,7 +83,7 @@ and needs its own line.
 - `AINDY.config`
 - `AINDY.db`
 - `AINDY.db.database`
-- `AINDY.db.model_registry`
+- `AINDY.db.model_registry` (*added 2026-12-27:* `runtime_owned_table_names()` and `runtime_alembic_table_names()`, the derived table lists an app's Alembic excludes; ALEMBIC-TABLE-LIST-1)
 - `AINDY.db.models`
 - `AINDY.db.mongo_setup`
 - `AINDY.kernel.circuit_breaker`

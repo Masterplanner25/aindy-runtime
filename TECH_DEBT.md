@@ -17984,7 +17984,24 @@ handoff in `docs/upgrades/`, not a session message.
 
 ## ALEMBIC-TABLE-LIST-1 — the two hand-copied lists that keep the runtime's and the app's Alembic trees apart have drifted 🟡 P3 (found 2026-12-25, verifying `DB_OWNERSHIP_CONTRACT.md`)
 
-**Status: OPEN.** Latent: no migration has been written wrong yet.
+**Status: OPEN — runtime half DONE 2026-12-27; the app half remains.** Latent: no migration has
+been written wrong yet.
+
+**Runtime half (2026-12-27).** `AINDY.db.model_registry` (already a public module) gains two
+functions, derived from the mapper registry after walking every module under `AINDY.db.models`:
+- `runtime_alembic_table_names()`: 37 tables. The package `__init__` does not import
+  `nodus_workflow`, so it walks the package instead of trusting one import.
+- `runtime_owned_table_names()`: those 37 plus `memory_nodes` and `memory_links`.
+
+`alembic/env.py` derives `_RUNTIME_TABLES` from the first. The derivation lives in
+`model_registry`, not `schema_contract`, because `schema_contract` imports `memory_persistence`,
+which would redefine the stub `memory_nodes` table `env.py` registers.
+`tests/unit/test_runtime_table_lists.py` checks the list against the model sources' `__tablename__`s
+and against every table a migration's `upgrade()` created and did not drop. It is mutation-checked:
+dropping the package walk with the registry's `nodus_workflow` import fails it.
+
+**App half (open).** Replace the app's hand-copied `_RUNTIME_TABLES` with
+`runtime_owned_table_names()`. Ask it in the next release's `APP_HANDOFF`.
 
 Each repo's `alembic/env.py` has a `_RUNTIME_TABLES` set. The runtime's `include_object` keeps
 only those names for runtime autogenerate; the app's drops them from app autogenerate. The app's

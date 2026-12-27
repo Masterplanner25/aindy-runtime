@@ -347,7 +347,33 @@ def _runtime_owned_tables():
     return [tables_by_name[name] for name in sorted(tables_by_name)]
 
 
+def _import_runtime_models() -> None:
+    """Import every module under ``AINDY.db.models`` and ``memory_persistence``.
+
+    ALEMBIC-TABLE-LIST-1: the table lists below are derived from the mapper registry, which
+    holds only the models some import has loaded. ``import AINDY.db.models`` alone does not
+    load them all (its ``__init__`` does not import ``nodus_workflow``), so the lists walk
+    the package instead of trusting any one import.
+    """
+    import importlib
+    import pkgutil
+
+    import AINDY.db.models as models_pkg
+
+    for module in pkgutil.iter_modules(models_pkg.__path__):
+        importlib.import_module(f"{models_pkg.__name__}.{module.name}")
+    for module_name in _RUNTIME_MODEL_MODULES:
+        importlib.import_module(module_name)
+
+
 def runtime_owned_table_names() -> tuple[str, ...]:
+    """Every table the runtime owns, whichever mechanism creates it.
+
+    The models under ``AINDY.db.models`` plus ``memory_persistence`` (``memory_nodes``,
+    ``memory_links``), which ``create_all`` manages, not Alembic. An app's Alembic must
+    exclude all of these from its own autogenerate (ALEMBIC-TABLE-LIST-1).
+    """
+    _import_runtime_models()
     return tuple(table.name for table in _runtime_owned_tables())
 
 
