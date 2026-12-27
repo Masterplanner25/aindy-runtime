@@ -1,7 +1,7 @@
 ---
 title: "Trusting a Green Check — the catalogue of ways a check looked green and was not"
 api_version: "1.0"
-last_verified: "2026-12-11"
+last_verified: "2026-12-27"
 status: current
 owner: "platform-team"
 ---
@@ -12,6 +12,19 @@ owner: "platform-team"
 > limit. **This is the live catalogue, not an archive** — the section below expects a sixteenth
 > variant, and it is added here. `CLAUDE.md` keeps a one-paragraph summary and the rules; this
 > file keeps the evidence. The pre-trim `CLAUDE.md` is `docs/archive/CLAUDE_md_2026-09-16_pre_trim.md`.
+
+> **Re-verified 2026-12-27.** Every `TECH_DEBT.md` id the catalogue cites exists (19). Every
+> file and test it names exists. The mechanisms it describes are still as described:
+> - `soak_harness.read_metric` raises on an unknown family and reads 0 for an unobserved label.
+> - The two test-mode short-circuits are still above their switches, by design: they are
+>   documented in `execution_dispatcher.py` and `distributed_queue.get_queue()`.
+> - `async_scheduler_dispatch_enabled()` is still the opt-in example.
+>
+> Corrected: variant 4's row (all twelve checks now gate) and a doubled section separator. No
+> sixteenth variant has been confirmed. The nearest candidate from the 2026-12 docs pass is
+> AUDIT-DEAD-IGNORE-1, a stale `--ignore-vuln` left on the required audit. It has made nothing
+> look green yet, because the package it exempts is not installed. If it ever does, it is a
+> variant: *the check is sound, but carries a leftover exemption for its own subject.*
 
 ## The catalogue — read this before citing CI as evidence
 
@@ -25,7 +38,7 @@ can recognise the shape, and the rules below are what it cost to learn:
 | 1 | Claimed and absent | 6 docs cited 8 test files that never existed | `DOCS-COVERAGE-CLAIM-1` |
 | 2 | Exists, not collected | 268 unit tests in 24 unmarked files ran in no job | `CI-MARKER-1` |
 | 3 | Collected, skipped | native suite skipped — nothing built the crate; a skip reads green | `NATIVE-CI-1` |
-| 4 | Runs, doesn't gate | 6 checks could be red without blocking | branch protection |
+| 4 | Runs, doesn't gate | 6 checks could be red without blocking *(fixed: all twelve are now required, `strict`, admins included — `CI_OWNERSHIP.md`; a new one must have no `paths:` filter or job-level `if:`)* | branch protection |
 | 5 | Gates, doesn't cover | Integration Tests never executed `EventBus.publish()` | `EVENTBUS-COVERAGE-1` |
 | 6 | Covers, asserts nothing | a test asserting an *absence* passes when the wire is broken | `EVENTBUS-COVERAGE-1` |
 | 7 | Asserts the source, not the behaviour | route tests read the handler as *text*, never called it — 500 instead of 409 for a day | `ROUTE-GUARD-1` |
@@ -237,9 +250,6 @@ rate, four clean runs happen ~6% of the time by luck.
 
 ---
 
-
----
-
 ## Vendored shims on `pythonpath` — untested by construction
 
 `pytest.ini` sets **`pythonpath = . AINDY`**, so `import apscheduler` resolves to the
@@ -266,9 +276,6 @@ instance is a CI failure rather than a discovery.
 `NodusRuntime` from. It currently resolves to the **installed** package (pinned by a test), and
 the collision is self-limiting only because that file is a re-export — a real definition there
 would turn a loud failure into a silent one.
-
----
-
 
 ---
 
