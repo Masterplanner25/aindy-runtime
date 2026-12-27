@@ -3005,3 +3005,37 @@ to `8abed5b`'s. No Dependabot alert was open just before the tag.
   `AINDY/platform/dist/`), and no `.nodus/` entry.
 - Boot Smoke on the published wheel installed on **attempt 1**.
 - The GitHub release is non-draft (22:08Z on 2026-12-25).
+
+## Entry 074 — 2026-12-27
+
+**Trigger:** `v2.47.0` release tag (`sandbox-escape-linux.yml`, run `52175450896`).
+**Commit:** `af7dfc4` (release PR #1189's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586`, unchanged from Entry 073.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 4.60s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `52175450896`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.46.0..v2.47.0` over `sandbox_runner.py`,
+`sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/`, `sandbox-escape-linux.yml` and `publish.yml` is empty.
+
+**Near the boundary, recorded so nobody reads it as inside.** DEC-155 (#1188) refuses an LLM provider call locally when
+the provider has no API key configured. #1187 removes the undocumented `ENV=dev` startup API-key step. DEC-152 (#1106)
+changes `platform_layer.__all__`. All three are in-process provider, startup and import paths. None touches the
+container sandbox.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `af7dfc4`'s. No Dependabot alert was open just before the tag.
+
+**Publish (run `52175450870`):**
+- The `production` environment gate was passed.
+- The wheel read back from PyPI (sha256 `30fdf29c0641e4d1…`) carries `Version: 2.47.0`, `Requires-Dist:
+  nodus-lang==6.7.0`, `pymongo==4.20.3`, `LLMProviderNotConfiguredError` (DEC-155), no `ENV=dev` key step, the
+  platform SPA (24 files under `AINDY/platform/dist/`), and no `.nodus/` entry.
+- Boot Smoke on the published wheel installed on **attempt 2**: the simple index lagged the JSON API by one 30-second
+  wait.
+- The GitHub release is non-draft (21:49Z on 2026-12-27).
+- The tag is lightweight, unlike every earlier release tag (annotated). Nothing depends on the type; it was left as is
+  rather than force-pushed, which would have re-triggered `publish.yml`.
+
