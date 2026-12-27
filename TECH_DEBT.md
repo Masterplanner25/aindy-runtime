@@ -18367,3 +18367,31 @@ and a non-continued retry of the node writes it again.
 The guide was corrected on 2026-12-26 to describe what runs. CLAUDE.md's architecture line was
 corrected in the same PR.
 
+
+---
+
+## RUNTIME-ONLY-UVICORN-1 — `uvicorn AINDY.runtime_only:app` does not select runtime-only mode; it boots whatever manifest it finds 🟡 P3 (found 2026-12-26, verifying `RUNTIME_ONLY_DEPLOYMENT.md`)
+
+**Status: OPEN.**
+
+`RUNTIME_ONLY_DEPLOYMENT.md` lists `uvicorn AINDY.runtime_only:app` as a first-class runtime-only
+activation path of a *stable* boot contract. It is not one:
+- `AINDY/runtime_only.py`'s module `__getattr__` returns `AINDY.main.app` unchanged. It never
+  sets `AINDY_BOOT_MODE`. Only `_serve()` (`aindy-runtime serve`) does
+  `os.environ.setdefault(AINDY_BOOT_MODE, "runtime-only")`.
+- With no boot mode and no profile env var, `registry._resolve_manifest_path` prefers the app
+  manifest (`AINDY_APP_PLUGIN_MANIFEST`, else `aindy_plugins.json` in the working directory).
+  Only when none is found does it fall back to the runtime manifest.
+- So `uvicorn AINDY.runtime_only:app` started from an apps checkout boots the app profile, and is
+  indistinguishable from `uvicorn AINDY.main:app`. It is runtime-only only by the absence of a
+  manifest.
+
+The doc also listed bare `aindy-runtime` and `python -m AINDY.runtime_only`. Both print help and
+exit 0 when given no subcommand. The server is `aindy-runtime serve`.
+
+**Fix shape:** have the lazy `app` attribute set `AINDY_BOOT_MODE=runtime-only` with
+`setdefault` before importing `AINDY.main`, as `_serve()` does, so an explicit operator choice
+still wins. Add a test that imports `AINDY.runtime_only:app` with an app manifest in the working
+directory and asserts `boot_mode == "runtime-only"`; first run it on the unfixed code as a
+liveness check, where it must fail. Until then, the corrected doc says to set
+`AINDY_BOOT_MODE=runtime-only` explicitly on that path.
