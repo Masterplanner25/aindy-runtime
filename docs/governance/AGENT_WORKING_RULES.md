@@ -1,6 +1,6 @@
 ---
 title: "Agent Working Rules"
-last_verified: "2026-12-11"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -8,6 +8,16 @@ owner: "platform-team"
 # Agent Working Rules
 
 This document defines enforceable collaboration boundaries for AI agents operating in this repository. It is directive and governance-focused.
+
+> **Re-verified 2026-12-26.** The rules are the owner's and are unchanged. Corrected, inline: the
+> files and docs they point at.
+> - **§1:** background work no longer lives in `AINDY/main.py`.
+> - **§4:** the schema steps were missing the schema-contract protocol and the Alembic head
+>   constant.
+> - **§7:** it required updating two docs this repo does not have. It now names the ones that
+>   exist here, and the decision and changelog protocols.
+> - **`CODEX.md`:** it promised a section here on "how to behave at a boundary you cannot
+>   resolve", which never existed. It now describes the §8 proposal-first rule instead.
 
 > **How this is reached.** [`CLAUDE.md`](../../CLAUDE.md) is the authoritative
 > agent-instruction surface and links here from its header; `CODEX.md` is a pointer to
@@ -29,7 +39,8 @@ This document defines enforceable collaboration boundaries for AI agents operati
 > Two governance docs referenced below were not part of this migration pass.
 > Re-checked 2026-08-05: `SYSTEM_SPEC.md` exists in **neither** repo and its references
 > are historical only; `GOVERNANCE_INDEX.md` does **not** exist here but does exist in
-> aindy-apps-monolith at `docs/GOVERNANCE_INDEX.md`, so references to it mean that file. The rules themselves are repo-agnostic and remain normative.
+> aindy-apps-monolith at `docs/GOVERNANCE_INDEX.md`, so references to it mean that file.
+> *(2026-12-26: §7 no longer points at either; it names this repo's equivalents.)* The rules themselves are repo-agnostic and remain normative.
 
 ## 1. Scope of Authority
 
@@ -44,7 +55,7 @@ This document defines enforceable collaboration boundaries for AI agents operati
 - Any change to `AINDY/config.py` or `AINDY/db/database.py`.
 - Any change to Memory Bridge logic (`AINDY/memory/memory_persistence.py`; `apps/bridge/routes/bridge_router.py` _(app-owned, aindy-apps-monolith)_).
 - Any change to Genesis session or masterplan logic (`apps/masterplan/routes/genesis_router.py`, `apps/masterplan/services/masterplan_factory.py`, masterplan ORM model — all app-owned, aindy-apps-monolith).
-- Any change to background tasks or concurrency behavior (`AINDY/main.py`; `apps/tasks/services/task_service.py` _(app-owned, aindy-apps-monolith; renamed from `task_services.py`)_).
+- Any change to background tasks or concurrency behavior (`AINDY/platform_layer/scheduler_service.py` and `leadership.py`; the background threads in `kernel/event_bus.py`, `core/flow_continuation.py`, `core/agent_continuation.py`, `platform_layer/job_recovery.py`, `memory/ingest_queue.py`; `apps/tasks/services/task_service.py` _(app-owned, aindy-apps-monolith; renamed from `task_services.py`)_). *(Corrected 2026-12-26: this named `AINDY/main.py`, which is now ~95 lines of app assembly and starts nothing itself.)*
 
 ### Prohibited Without Exception
 - Removing security checks or permission validation.
@@ -84,7 +95,8 @@ The following are high-sensitivity areas and require explanation of impact and e
 - Never edit existing Alembic migration files after they have been applied.
 - Schema changes must include:
 - ORM model update.
-- New Alembic revision.
+- New Alembic revision (blank-DB safe; CLAUDE.md §Alembic conventions), with `RUNTIME_ALEMBIC_HEAD_REVISION` in `AINDY/db/alembic_head.py` bumped to match, and a new table added to `_RUNTIME_TABLES` in `alembic/env.py`. *(Added 2026-12-26.)* `memory_nodes` / `memory_links` are the exception: they are create_all-managed through the schema contract and have no migration.
+- The schema-contract protocol for any edit under `AINDY/db/models/` or to `memory_persistence.py`, including no-DDL edits: bump `SCHEMA_CONTRACT_VERSION`, run `python scripts/check_schema_version.py`, update the two assertions in `tests/unit/test_runtime_schema_contract.py`. *(Added 2026-12-26; CLAUDE.md §Schema contract version protocol.)*
 - Documentation update in `docs/runtime/DATA_MODEL_MAP.md` _(runtime-scoped; app-domain tables tracked in aindy-apps-monolith)_.
 - Never remove constraints without explicit approval.
 
@@ -101,12 +113,13 @@ The following are high-sensitivity areas and require explanation of impact and e
 
 ## 7. Documentation Discipline
 - Any architectural change must update:
-- `docs/architecture/SYSTEM_SPEC.md` (if structural) _(pre-split governance doc; not migrated)_.
+- `docs/runtime/ARCHITECTURE.md` and `docs/runtime/RUNTIME_MODULE_MAP.md` (if structural). *(Corrected 2026-12-26: this named `docs/architecture/SYSTEM_SPEC.md`, which exists in neither repo.)*
 - `docs/governance/INVARIANTS.md` (if enforcement changes) _(runtime half; app-domain invariants in aindy-apps-monolith)_.
 - `docs/runtime/DATA_MODEL_MAP.md` (if schema changes) _(runtime-scoped; app-domain tables tracked in aindy-apps-monolith)_.
 - Documentation must reflect actual implementation, not intended behavior.
 - A doc made of measurements (counts, sizes, percentages) is generated by a script, not written by hand. `ARCHITECTURE_RISK.md` was archived when only 2 of its 7 numbers still held.
-- Update the `Last updated` date in `docs/GOVERNANCE_INDEX.md` whenever any file under `docs/` changes _(pre-split governance doc; not migrated)_.
+- A new live doc gets a row in `docs/README.md`, the index (nothing checks it yet: DOCS-INDEX-SYNC-1). A doc re-read against source gets a new `last_verified` in its frontmatter, and only then. *(Corrected 2026-12-26: this said to update `docs/GOVERNANCE_INDEX.md`, which is the app repo's file; this repo has none.)*
+- A choice made in conversation is recorded as `DEC-NNN` in `docs/governance/DECISION_LOG.md` in the PR that acts on it. A change to behaviour, API, config, schema, or what a green check means gets a `changelog.d/` fragment. Never hand-edit `## Unreleased`. *(Added 2026-12-26; CLAUDE.md §Decisions + changelog protocols.)*
 
 ## 8. Proposal-First Rule
 
