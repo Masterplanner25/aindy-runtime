@@ -1,6 +1,6 @@
 ---
 title: "Design Records"
-last_verified: "2026-12-26"
+last_verified: "2026-09-20"
 api_version: "1.0"
 status: current
 owner: "platform-team"
