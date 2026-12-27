@@ -2418,6 +2418,8 @@ job targets `macos-14` (Apple Silicon), installs Colima as the Linux-backend Doc
 provider, and runs `pytest -m sandbox_escape -v` against the full 17-test escape suite.
 Uploads `sandbox_escape_results.json` as a workflow artifact. macOS escape suite
 certification is now gated through CI — run the workflow before each macOS deployment.
+*Corrected 2026-12-27:* the workflow has never run, and as written it cannot collect the suite.
+macOS is not certified (MACOS-SANDBOX-CERT-1).
 
 **Phase 3 (2026-06-05) — Formal threat model + sandbox_escape_test_posture(): COMPLETE**
 Created `docs/runtime/SANDBOX_ESCAPE_AUDIT.md` (append-only log, Entry 001 committed).
@@ -6189,7 +6191,8 @@ phases 0–5 shipped; one item, the non-Linux VM runner, is still deferred.
 
 The ecosystem audit flagged sandboxing as a leading P0 gap; that **overstates** the real state.
 Container-grade isolation is closed, certified cross-platform (Linux/Windows/macOS reach
-`container-grade-sandbox`), and adversarially escape-tested (17 tests, real Docker, all PASS;
+`container-grade-sandbox`; *corrected 2026-12-27:* macOS reaches it by detection but was never
+certified, see MACOS-SANDBOX-CERT-1), and adversarially escape-tested (17 tests, real Docker, all PASS;
 `tests/sandbox/`, `SANDBOX_ESCAPE_AUDIT.md`). Auto-selection is environment-aware:
 distributed/production profiles default to `containerized_oci` (the certified tier); only dev
 falls back to `insecure_dev_subprocess`. The genuine residual — `strong_sandbox_vm`
@@ -18504,4 +18507,35 @@ SDK reading `stable` as the support level the docs deliberately withhold.
 settled"; or carry the matrix's support level in the payload (`support_level`) and add a unit test
 that pins it to the matrix row. Do not change the doc's level to match the code while FR-15 is
 open.
+
+---
+
+## MACOS-SANDBOX-CERT-1 — the macOS sandbox certification workflow has never run, and as written it cannot collect the suite 🟡 P3 (found 2026-12-27, verifying `MACOS_CONTAINER_POLICY.md`)
+
+**Status: OPEN.**
+
+C3 Phase 5 (2026-06-06) added `.github/workflows/macos-sandbox.yml` and recorded macOS
+certification as "gated through CI". Two places in this file then describe macOS as certified.
+On 2026-12-27:
+
+- **It has never run.** `gh run list --workflow=macos-sandbox.yml` returns nothing; the workflow
+  is `active` and `workflow_dispatch`-only. No `SANDBOX_ESCAPE_AUDIT.md` entry is from macOS.
+- **It would fail at collection.** It runs `pip install pytest` only. The repo-wide
+  `tests/conftest.py` plugins import `fastapi` (`tests/fixtures/client.py`), so
+  `pytest tests/sandbox/ -m sandbox_escape` errors before any test runs. This was reproduced
+  locally in a venv with only pytest installed. `sandbox-escape-linux.yml` installs
+  `-e ".[test]"`, so it passes.
+- **It certifies a different backend.** It provisions Colima, not the Docker Desktop backend
+  that `MACOS_CONTAINER_POLICY.md` and `_detect_wsl2()` describe. It is also unverified whether
+  Colima starts on the `macos-14` (Apple Silicon) runner.
+
+**Impact:** low. No release depends on macOS, the macOS tier is container-grade by detection
+only, and `RELEASE_CHECKLIST.md` §16 says macOS is not a per-release gate. The cost is a claim:
+"certified cross-platform" includes a platform that was never tested.
+
+**Fix:** install `-e ".[test]"` as the Linux workflow does, and dispatch it once. If Colima will
+not start on `macos-14`, record that, and either try another runner or backend, or downgrade the
+claim to "detected, uncertified" in `MACOS_CONTAINER_POLICY.md` and here. On a green run, append
+an audit entry and close this. Consider also running it when `tests/sandbox/` or
+`sandbox_runner.py` changes, so it cannot rot unseen again.
 

@@ -1,13 +1,22 @@
 ---
 title: "macOS Container Sandbox Policy"
 api_version: "1.0"
-last_verified: "2026-06-06"
+last_verified: "2026-12-27"
 status: current
 owner: "platform-team"
 ---
 # macOS Container Sandbox Policy
 
-**Status:** Policy defined 2026-06-06. Escape suite certification pending (see Verification section).
+**Status:** Policy defined 2026-06-06. **macOS certification is still pending on 2026-12-27.**
+The macOS certification workflow has never run, and as written it cannot collect the suite
+(MACOS-SANDBOX-CERT-1). See the Verification section.
+
+> **Re-verified 2026-12-27** against `AINDY/platform_layer/sandbox_runner.py`, `tests/sandbox/`,
+> both sandbox workflows and `SANDBOX_ESCAPE_AUDIT.md`. Everything this doc says about the code
+> holds: the six controls, the Linux-only gate on seccomp/AppArmor/SELinux, the tier, the
+> detection functions and fields, and the 17-test suite. What changed is around it. Linux is now
+> certified automatically on every release tag. A macOS workflow was added on 2026-06-06 but has
+> never run, and it would fail before running a test.
 
 ---
 
@@ -87,6 +96,16 @@ metadata is accurate on macOS.
 
 **The Phase 0 escape suite must pass on a macOS host before certifying a macOS deployment.**
 
+*Added 2026-12-27:* the intended route is `.github/workflows/macos-sandbox.yml`
+(`workflow_dispatch`, `macos-14`), not a local run. **It has never been run** (`gh run list
+--workflow=macos-sandbox.yml` is empty), and it cannot pass as written:
+- **Missing install:** it installs only `pytest`. The repo-wide `tests/` plugins import `fastapi`,
+  so collection fails before any test runs. The Linux workflow installs `-e ".[test]"`.
+- **Different Docker backend:** it provisions **Colima**, not Docker Desktop. A green run would
+  certify the Colima Linux VM, not the Docker Desktop backend this doc describes.
+
+Fix the workflow before relying on it (MACOS-SANDBOX-CERT-1).
+
 ```bash
 pytest -m sandbox_escape -v
 # Expected: 17/17 PASS (or all non-skipped tests PASS)
@@ -105,8 +124,9 @@ existing Entry 001 format. Record:
 
 | Platform | Run date | Result |
 |---|---|---|
-| Windows 11 + Docker Desktop 29.2.1 (WSL2) | 2026-06-05 | 17/17 PASS — Entry 001 |
-| macOS | Not yet run | Certification pending |
+| Windows 11 + Docker Desktop 29.2.1 (WSL2) | 2026-06-05 | 17/17 PASS — Entry 001 (local; not re-run since) |
+| Native Linux (`ubuntu-latest`, `sandbox-escape-linux.yml`) | every `v*` tag; latest 2026-12-25 | 17/17 PASS — latest Entry 073 (`v2.46.0`) *(added 2026-12-27)* |
+| macOS | Not yet run | Certification pending; the workflow cannot collect as written (MACOS-SANDBOX-CERT-1) |
 
 ---
 
@@ -115,7 +135,9 @@ existing Entry 001 format. Record:
 | Artifact | Location |
 |---|---|
 | Phase 0 escape test suite | `tests/sandbox/` |
-| Phase 0 results artifact | `tests/sandbox/sandbox_escape_results.json` |
+| Phase 0 results artifact | `tests/sandbox/sandbox_escape_results.json`. The committed copy is the 2026-06-05 Windows run; each workflow run uploads its own. |
+| Linux release gate workflow | `.github/workflows/sandbox-escape-linux.yml` (every `v*` tag) |
+| macOS certification workflow | `.github/workflows/macos-sandbox.yml` (`workflow_dispatch`; never run) |
 | Audit log (Entry 001) | `docs/runtime/SANDBOX_ESCAPE_AUDIT.md` |
 | macOS detection in code | `sandbox_runner.py` — `_detect_wsl2()`, `docker_macos_backend` field |
-| Release gate (Step 16) | `docs/governance/RELEASE_CHECKLIST.md` |
+| Release gate (Step 16) | `docs/governance/RELEASE_CHECKLIST.md`. The Linux job is the gate; macOS is not a per-release gate. |

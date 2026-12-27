@@ -270,6 +270,7 @@ A soak assertion must not be stricter than the contract.
 - **DOCS-INDEX-SYNC-1** — P3: `docs/README.md` claims to list every live doc; nothing checks it (two were missing, added 12-26).
 - **AUDIT-DEAD-IGNORE-1** — P3: `security-audit.yml` still passes `--ignore-vuln CVE-2024-23342` (ecdsa) that the policy says was removed 10-08; suppresses nothing today, blinds the check if ecdsa returns.
 - **PROFILE-STABILITY-DRIFT-1** — P3: `deployment_contract.py` labels `distributed-api`/`-worker` `stable` on the health payloads; `PROFILE_SUPPORT_MATRIX.md` says `supported with constraints` (FR-15 open). Nothing ties them.
+- **MACOS-SANDBOX-CERT-1** — P3: `macos-sandbox.yml` has never run and installs only pytest (collection fails on `fastapi`); macOS is container-grade by detection, never certified.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
