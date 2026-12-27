@@ -1,6 +1,6 @@
 ---
 title: "Invariants (runtime-owned)"
-last_verified: "2026-08-05"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -25,6 +25,16 @@ DropPoint seeding, freelance/masterplan non-null columns, and the app route
 surfaces that *consume* the runtime auth/rate-limit mechanisms below. See
 `aindy-apps-monolith` → `docs/governance/INVARIANTS.md` for that half.
 
+> **Re-verified 2026-12-26.** Every enforcement location below was checked against source and
+> still exists. The corrections, marked inline:
+> - **(1):** SQLite is accepted when `AINDY_ALLOW_SQLITE` or `TEST_MODE` is set.
+> - **(6):** the DAO variant scopes the existence check to the caller's own nodes.
+> - **(21):** the auth route table now includes the provider-key and MCP-grant routes.
+> - **(22):** `/db/verify` is mounted at `/platform/db/verify` and is **admin**-gated, not API-key
+>   gated. The API-key mechanism's runtime consumer is now `/watcher/signals`.
+> - **(29):** the schema guard can be disabled outside production, and it bootstraps or
+>   reconciles as well as refusing.
+
 Related runtime docs: [`../../runtime/EXECUTION_INVARIANTS.md`](../runtime/EXECUTION_INVARIANTS.md)
 covers execution/flow-engine invariants (WAIT/RESUME, idempotency, scheduler
 semantics); this document covers data, storage, auth, and startup invariants.
@@ -37,6 +47,9 @@ semantics); this document covers data, storage, auth, and startup invariants.
 - `DATABASE_URL` must start with `postgres`.
 - Enforcement: `AINDY/config.py: Settings.ensure_postgres` — Pydantic field validator
   raises `ValueError("DATABASE_URL must be a valid PostgreSQL URI")` if it does not.
+- *Corrected 2026-12-26:* the validator returns early, accepting any URL, when
+  `AINDY_ALLOW_SQLITE` or `TEST_MODE` is `1`/`true`/`yes`. That is the unit-test path. An empty
+  value also passes the validator.
 - Violation: application fails to start (configuration validation error).
 - Type: Application-enforced.
 
@@ -100,7 +113,9 @@ bootstraps tables from this metadata via `create_all`.
 ### (6) Memory links require existing nodes
 - Both `source_id` and `target_id` must exist in `memory_nodes`.
 - Enforcement: `AINDY/memory/memory_persistence.py: MemoryNodeDAO.create_link` (and the DAO
-  variant) check node existence and raise `ValueError` if either is missing.
+  variant) check node existence and raise `ValueError` if either is missing. *(2026-12-26: the
+  DAO variant counts only nodes the caller owns (`_owner_only_scope`), so linking to another
+  user's node raises the same "does not exist" error.)*
 - Violation: links pointing at nonexistent nodes.
 - Type: Application-enforced.
 
@@ -115,7 +130,10 @@ bootstraps tables from this metadata via `create_all`.
 ### (11c) Memory non-null columns
 - `memory_nodes.content` and `memory_nodes.node_type`, and `memory_links.source_node_id`,
   `target_node_id`, `link_type`, `strength` are `nullable=False`.
-- Enforcement: `AINDY/memory/memory_persistence.py` (`nullable=False` columns).
+- Enforcement: `AINDY/memory/memory_persistence.py` (`nullable=False` columns). *(2026-12-26:
+  most other `memory_nodes` columns are non-null too, including `tags`, `memory_type`,
+  `visibility`, `embedding_status`, the counters and `extra`. The list above is the original
+  sample, not the full set.)*
 - Violation: insert/update failures at the DB level.
 - Type: DB-enforced.
 
@@ -197,6 +215,7 @@ in the app-owned invariants doc, not here.
   | `POST /auth/register`, `/login` | public |
   | `POST /auth/password/forgot`, `/password/reset`, `/verify-email` | public — by necessity |
   | `POST /auth/logout`, `/password/change` | Bearer JWT (`get_current_user`) |
+  | `GET/PUT/DELETE /auth/provider-keys…`, `GET/DELETE /auth/mcp-grants…` | Bearer JWT (*added 2026-12-26*) |
   | `POST /auth/admin/invalidate-sessions/{user_id}` | admin (`require_admin_principal`) |
 
   Health routes remain public.
@@ -205,11 +224,16 @@ in the app-owned invariants doc, not here.
 
 ### (22) API-key authentication mechanism
 - Service-to-service routes require a valid `X-API-Key` header matching `AINDY_API_KEY`.
-- Enforcement: `AINDY/services/auth_service.py: verify_api_key` compares the header to
-  `settings.AINDY_API_KEY` and raises `HTTPException(401)` on mismatch. Runtime surface:
-  `/db/verify` (`AINDY/routes/db_verify_router.py`). (App surfaces such as
-  `/network_bridge/*` consume the same mechanism — cataloged in the app doc.)
-- Violation: credential-free access to the schema-inspection / handshake endpoints.
+- Enforcement: `AINDY/services/auth_service.py: verify_api_key` accepts `AINDY_API_KEY` or
+  `AINDY_SERVICE_KEY` and raises `HTTPException(401)` on mismatch. If neither key is configured
+  it raises **503**, failing closed rather than open.
+- *Corrected 2026-12-26:* the runtime surface is `/watcher/signals`. `watcher_router.py`'s
+  `_watcher_caller` accepts either a per-user platform key (`X-Platform-Key` with
+  `watcher.signals`) or the shared service key through `verify_api_key`. `/db/verify` is **not**
+  an API-key route. It is mounted at `/platform/db/verify` and gated by
+  `require_admin_principal` at the router level. (App surfaces such as `/network_bridge/*`
+  consume the same mechanism; they are cataloged in the app doc.)
+- Violation: credential-free access to the watcher ingest / handshake endpoints.
 - Type: Application-enforced.
 
 ### (23) Rate-limiter primitive
@@ -225,7 +249,11 @@ in the app-owned invariants doc, not here.
 ### (29) Startup schema guard
 - The runtime refuses to start when its schema does not match the schema contract.
 - Enforcement: `AINDY/startup.py: _enforce_schema_guard` calls `ensure_runtime_schema()` and
-  raises `RuntimeError` on drift (Phase 5 of startup). _(Replaces the monolith's
+  raises `RuntimeError` on drift (Phase 5 of startup). *(2026-12-26:* it also bootstraps a
+  blank database, and it reconciles additive drift when `AINDY_SCHEMA_RECONCILE=true`; it
+  refuses only `upgrade_required` / `incompatible_manual` states. `AINDY_ENFORCE_SCHEMA=false`
+  disables it, which is itself a startup `RuntimeError` in production. It is skipped under test
+  mode. See `docs/runtime/SCHEMA_LIFECYCLE.md`.) _(Replaces the monolith's
   `AINDY/main.py` `alembic current == alembic heads` check; the runtime uses the schema
   contract — see `AINDY/db/schema_contract.py` and CLAUDE.md "Schema contract version
   protocol".)_
