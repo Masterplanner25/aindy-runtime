@@ -1,7 +1,7 @@
 ---
 title: "Trusting a Green Check — the catalogue of ways a check looked green and was not"
 api_version: "1.0"
-last_verified: "2026-12-26"
+last_verified: "2026-12-27"
 status: current
 owner: "platform-team"
 ---
@@ -13,7 +13,7 @@ owner: "platform-team"
 > variant, and it is added here. `CLAUDE.md` keeps a one-paragraph summary and the rules; this
 > file keeps the evidence. The pre-trim `CLAUDE.md` is `docs/archive/CLAUDE_md_2026-09-16_pre_trim.md`.
 
-> **Re-verified 2026-12-26.** Every `TECH_DEBT.md` id the catalogue cites exists (19). Every
+> **Re-verified 2026-12-27.** Every `TECH_DEBT.md` id the catalogue cites exists (19). Every
 > file and test it names exists. The mechanisms it describes are still as described:
 > - `soak_harness.read_metric` raises on an unknown family and reads 0 for an unobserved label.
 > - The two test-mode short-circuits are still above their switches, by design: they are
