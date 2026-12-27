@@ -1,7 +1,7 @@
 ---
 title: "Working Agent Experience — problems agents hit here, keyed by what they saw"
 api_version: "1.0"
-last_verified: "2026-12-11"
+last_verified: "2026-12-26"
 status: current
 owner: "platform-team"
 ---
@@ -37,6 +37,17 @@ the same PR. Rules:
 cost of missing it is high, and it is `Verified`. Then the rule goes in `CLAUDE.md` and the entry
 links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 
+> **Re-verified 2026-12-26.** Checked:
+> - **Paths:** every file path an entry cites exists.
+> - **Tests:** every test it names exists. One is in `aindy-sdk`, as its entry says.
+> - **Guarded entries:** each one names a guard that exists.
+>
+> Corrected:
+> - **EXP-037** had no index row.
+> - **EXP-014** was marked `Guarded` but named no guard, and none exists; CI builds no Docker
+>   image. It is now `Verified`.
+> - **EXP-015** now names its guard.
+
 ---
 
 ## Index
@@ -56,7 +67,7 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 | EXP-011 | A consumer's loop "sends nothing" after a library release, with no error | Cross-repo | Verified |
 | EXP-012 | An audit event write undoes the change it records | Runtime | Verified |
 | EXP-013 | MCP handler sees the wrong user under `mcp` 1.x stateful HTTP | Runtime · MCP | Verified |
-| EXP-014 | `ModuleNotFoundError` in the Docker runtime stage for a package pip "installed" | Docker | Guarded |
+| EXP-014 | `ModuleNotFoundError` in the Docker runtime stage for a package pip "installed" | Docker | Verified |
 | EXP-015 | Code walking `app.routes` for `APIRoute` finds zero routes | FastAPI | Guarded |
 | EXP-016 | A version or path printed from Python is not the one deployed | Diagnosis | Verified |
 | EXP-017 | A green check on a PR that is not the commit you are about to merge | CI | Verified |
@@ -79,6 +90,7 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 | EXP-034 | `Runtime Docs Validation` fails in CI and there is no local command for it | CI | Verified |
 | EXP-035 | A bug appears only in the installed wheel or the container, not in a checkout | Diagnosis · Docker | Verified |
 | EXP-036 | Unsure whether a route is live on the app: `/platform/...` answers 200 for anything | Diagnosis | Verified |
+| EXP-037 | `strong sandbox post-launch verification failed: isolation_state.import_guard_active, …` on an unrelated PR | CI · Flaky test | Verified |
 
 ---
 
@@ -230,7 +242,9 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 
 ## EXP-014 — `ModuleNotFoundError` in the Docker runtime stage for a package pip "installed"
 
-**Status:** Guarded · **Category:** Docker
+**Status:** Verified · **Category:** Docker *(was `Guarded` until 2026-12-26. No test or CI job builds the image, so
+nothing fails loudly. The `Dockerfile` carries the `--ignore-installed "packaging>=24.0"` fix, and only a manual
+`docker compose build` would catch a new case.)*
 
 - **Cause:** `pip install --prefix=/install` skips packages the builder already has in its system site-packages
   (`packaging`, `setuptools`), so `COPY --from=builder /install` leaves them out.
@@ -245,6 +259,8 @@ links to it. `CLAUDE.md` is held under 40 KB; this file is how it stays there.
 - **Cause:** since FastAPI 0.137, `include_router()` stores lazy `_IncludedRouter` wrappers.
 - **Resolution:** the rule is in `CLAUDE.md` (Import hazards): use `_iter_api_routes`. `_IncludedRouter` isn't hashable;
   key de-duplication on `id()`.
+- **Guard:** `tests/unit/test_route_execution_guard.py::test_every_registered_non_exempt_route_is_wrapped_for_execution_enforcement` walks the real app through `_iter_api_routes` and asserts more than 50 routes
+  (`AINDY/core/route_execution_guard.py`), so walking `app.routes` directly and finding zero fails it.
 
 ## EXP-016 — a version or path printed from Python is not the one deployed
 
