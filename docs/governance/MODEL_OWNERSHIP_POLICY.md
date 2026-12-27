@@ -1,6 +1,6 @@
 ---
 title: "Model Ownership Policy"
-last_verified: "2026-08-05"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -13,6 +13,15 @@ owner: "platform-team"
 > repo; `apps/...` paths are illustrative of the app-owned tree, which now
 > lives in the **aindy-apps-monolith** repo. The ownership rule below is
 > repo-agnostic and remains normative.
+
+> **Re-verified 2026-12-26** against `AINDY/db/models/`, `alembic/env.py`,
+> `scripts/check_schema_version.py`, `db/model_registry.py` and `schema_contract.py`. The rule
+> and the protocol stand. The corrections, marked inline:
+> - **Alembic allowlist:** the counts were stale. There are 39 runtime tables, and the allowlist
+>   has 33 entries: five live tables are missing, and one table that was dropped is still listed
+>   (ALEMBIC-TABLE-LIST-1).
+> - **Vocabularies:** a no-vocabularies rule for `db/models/` is added.
+> - **`register_models`:** its location is named.
 
 ## Rule
 
@@ -33,14 +42,26 @@ ALL of the following criteria:
 > both locations (`MODEL_ROOT` **and** `MEMORY_PERSISTENCE_PATH` in
 > `scripts/check_schema_version.py`), so editing either one triggers the protocol below.
 > Note the asymmetry this creates. `memory_nodes` and `memory_links` are **excluded from
-> the Alembic autogenerate allowlist** (`_RUNTIME_TABLES` in `alembic/env.py`, 33 of the
-> 36 runtime tables) — `env.py` does not import the memory model, and registers only a
+> the Alembic autogenerate allowlist** (`_RUNTIME_TABLES` in `alembic/env.py`). `env.py`
+> does not import the memory model, and registers only a
 > one-column stub `memory_nodes` so foreign keys pointing at it still resolve. Those two
 > tables are create_all-managed through the schema contract instead. The other memory
 > tables (`memory_traces`, `memory_node_history`, `memory_metrics`, `memory_trace_nodes`)
 > live under `AINDY/db/models/` and *are* tracked normally. This split is deliberate, not
 > an oversight — do not "fix" it by adding them to the allowlist without also giving
 > `env.py` a real import.
+>
+> *Corrected 2026-12-26:* this said the allowlist covered "33 of the 36 runtime tables". Measured
+> against `Base.metadata` after `import_runtime_model_registry()`, there are **39** runtime
+> tables, and the allowlist has **33** entries:
+> - it deliberately leaves out `memory_nodes` and `memory_links`;
+> - it **also** leaves out `effect_reversals`, `mcp_oauth_clients`, `mcp_oauth_grants`,
+>   `nodus_workflows` and `user_provider_keys`, which runtime migrations did create;
+> - it still lists `nodus_trace_events`, which migration `0009` dropped.
+>
+> That drift is ALEMBIC-TABLE-LIST-1. Until the list is derived from metadata, **add a new
+> runtime table to `_RUNTIME_TABLES` by hand**, and tell the app, whose copy of the list must
+> match.
 
 Examples of platform models: User, FlowRun, ExecutionUnit, SystemEvent,
 MemoryTrace, PlatformAPIKey, AgentRun, AgentStep,
@@ -59,12 +80,18 @@ recovery, observability, and capability enforcement code in `AINDY/`.
 
 If your model is domain-specific, add it to `apps/your_app/models.py` (or
 `apps/your_app/models/`) and register it from your app's `bootstrap.py` via
-`register_models()`. Nothing in this repo needs to change — that is the point of the
+`register_models()` (`AINDY/db/model_registry.py`). Nothing in this repo needs to change — that is the point of the
 boundary.
 
 If you believe a model is truly platform-owned, add it to
 AINDY/db/models/ and get a second review confirming it meets all three
 criteria above.
+
+**Never put a vocabulary (a set of allowed strings) under `AINDY/db/models/`** (*added
+2026-12-26*). Every file there is content-hashed, so editing a list with no DDL behind it still
+costs a schema-contract bump, and the list rots instead of being kept current. This happened
+twice: AGENT-EVENT-VOCAB-1 (closed) and `SYSTEM_AGENT_SPECS` (AGENT-ROSTER-VOCAB-1, open). Put
+the vocabulary in a non-model module and import it.
 
 ### The schema-contract protocol is mandatory and CI-enforced
 
@@ -75,7 +102,7 @@ those files, not a schema diff** — requires three follow-up steps, in order, o
 1. Bump `SCHEMA_CONTRACT_VERSION` in `AINDY/db/schema_contract.py`
    (`"YYYY-MM-DD"`, then `"YYYY-MM-DD.1"`, `.2`, … for repeats on one date).
 2. Regenerate the baseline: `python scripts/check_schema_version.py`
-   (exit 0 is the pass condition).
+   (exit 0 is the pass condition; it prints "Schema version baseline updated.").
 3. Update the two hardcoded version assertions in
    `tests/unit/test_runtime_schema_contract.py` (grep `schema_contract_version`).
 
@@ -87,6 +114,9 @@ If the change adds an Alembic revision, also bump `RUNTIME_ALEMBIC_HEAD_REVISION
 `AINDY/db/alembic_head.py`. The `alembic/` scripts directory is **not shipped in the
 wheel**, so `aindy-runtime bootstrap-schema` reads the head from that constant rather
 than from the scripts. `tests/unit/test_runtime_alembic_head.py` catches a forgotten bump.
+A new **table** also goes into `_RUNTIME_TABLES` in `alembic/env.py` (see the exception box
+above). Migrations must follow the blank-DB guard convention in CLAUDE.md
+(ALEMBIC-FRESH-DB-1).
 
 ### Adding a column to a model that already has rows
 
@@ -117,7 +147,8 @@ migrate ownership deliberately using the following process:
 
 1. Move the full class definition to the new owner package.
    Preserve `__tablename__` exactly unless a schema migration is intentional.
-2. Update model registration so Alembic and startup load the canonical owner.
+2. Update model registration so Alembic and startup load the canonical owner. That includes
+   `_RUNTIME_TABLES` in both repos' `alembic/env.py` (ALEMBIC-TABLE-LIST-1).
 3. Update all `AINDY/`, app, and test imports to depend on the new owner.
 4. If compatibility is needed during the transition, leave a narrow shim in
    the old location that re-exports the canonical class.
