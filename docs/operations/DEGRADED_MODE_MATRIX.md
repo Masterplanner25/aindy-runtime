@@ -1,11 +1,23 @@
 ---
 title: "Degraded Mode Matrix"
-last_verified: "2026-09-16"
+last_verified: "2026-12-27"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Degraded Mode Matrix
+
+> **Re-verified 2026-12-27** against `AINDY/startup.py`, `routes/health_router.py`,
+> `platform_layer/health_service.py` (`get_readiness_report`), `kernel/resource_manager.py` and
+> `kernel/condition_codes.py`. Most rows hold. Corrected inline:
+> - The restore-pending mapping was wrong.
+> - "Restore incomplete" answers `degraded` (503), not `not_ready`.
+> - The three unmapped conditions now have rows, taken from what the code does.
+> - Line references are updated.
+>
+> **Two rows describe behaviour the code does not have** (filed DEGRADED-MATRIX-UNMET-1):
+> - `/ready` never checks the syscall registry.
+> - There is no fail-closed quota mode. A lost quota Redis falls back to per-process counts.
 
 This document defines how `aindy-runtime` should behave when critical or supporting dependencies are missing, unhealthy, partially initialized, or otherwise degraded.
 
@@ -74,7 +86,7 @@ That distinction must stay explicit.
 | Condition | Health Expectation | Readiness Expectation | Safe To Continue | Unsafe / Reduced | Notes |
 |---|---|---|---|---|---|
 | Registry restore pending | `degraded` or service-alive posture | `not_ready` | metadata surfaces, diagnostics | execution that depends on restored registry state | Should surface as `restore_pending` until restore completes |
-| Registry restore incomplete | `degraded` | `not_ready` | metadata surfaces, diagnostics | full runtime execution assumptions | Current readiness contract already distinguishes this |
+| Registry restore incomplete | `degraded` | `not_ready` | metadata surfaces, diagnostics | full runtime execution assumptions | Current readiness contract already distinguishes this. *Note 2026-12-27:* `/ready` answers 503 with `status: "degraded"`, `reason: "registry_restore_incomplete"` (not `not_ready`). |
 | Runtime-owned schema not ready | `degraded` or `unhealthy` depending on profile | `not_ready` | health and diagnostics | execution paths that depend on runtime-owned schema | Should never look fully ready |
 | Redis unavailable when event bus is optional | `degraded` | profile-dependent; may remain ready for local-only mode | local-only execution, local waits, metadata | cross-instance wait/resume propagation | Must explicitly surface local-only behavior |
 | Redis unavailable when event bus is required | `degraded` or `unhealthy` | `not_ready` | diagnostics, limited local visibility | distributed execution assumptions | Should not silently downgrade a distributed profile into full readiness |
@@ -83,14 +95,17 @@ That distinction must stay explicit.
 | Scheduler not started or not functional | `degraded` or `unhealthy` | `not_ready` for execution requiring resume/scheduling | metadata, some synchronous surfaces | scheduled/resumable execution | Runtime should not imply resumable work is safe |
 | WAIT rehydration failure | `degraded` or `unhealthy` | usually `not_ready` for resumable execution | metadata, diagnostics | pending waits may be stranded | This is execution-truth degradation, not cosmetic degradation |
 | Flow-run rehydration failure | `degraded` or `unhealthy` | usually `not_ready` for resumable orchestration | metadata, diagnostics | resumed orchestration guarantees | Should be surfaced as unsafe degraded condition |
-| Required syscalls missing after bootstrap | `degraded` or `unhealthy` | `not_ready` if required by supported profile | metadata, diagnostics | syscall-dependent execution | Missing required syscalls should never be invisible |
+| Required syscalls missing after bootstrap | `degraded` or `unhealthy` | `not_ready` if required by supported profile | metadata, diagnostics | syscall-dependent execution | Missing required syscalls should never be invisible. *Note 2026-12-27:* today only `/health/deep` shows it (`syscall_registry: incomplete` below `SYSCALL_REGISTRY_MIN_COUNT`, overall `degraded`); `/ready` does not check it and there is no blocker code (DEGRADED-MATRIX-UNMET-1). |
 | Quota backend unavailable in dev/test fail-open mode | `degraded` | may remain ready in explicitly non-production contexts | controlled testing/dev execution | production-grade quota guarantees | Must never be described as equivalent to production-safe posture |
-| Quota backend unavailable in production fail-closed mode | `degraded` | `not_ready` or execution-blocked | metadata, diagnostics | quota-governed execution | Safer than silent fail-open |
+| Quota backend unavailable in production fail-closed mode | `degraded` | `not_ready` or execution-blocked | metadata, diagnostics | quota-governed execution | Safer than silent fail-open. *Note 2026-12-27:* **no such mode exists.** `ResourceManager.can_execute` falls back to per-process counts on any Redis error, in every environment. `/health/deep` reports `quota_backend: degraded` only when `EXECUTION_MODE=distributed`, and `/ready` does not check it (DEGRADED-MATRIX-UNMET-1). |
 | Mongo unavailable when optional | `degraded` | profile-dependent | execution paths not dependent on Mongo | Mongo-backed behavior | Readiness should follow documented profile assumptions |
 | Mongo unavailable when required | `degraded` or `unhealthy` | `not_ready` | metadata, diagnostics | required Mongo-backed runtime behavior | Requirement must come from deployment contract, not guesswork |
 | Primary database unavailable | `unhealthy` | `not_ready` | very limited diagnostics only | runtime execution truth, persistence, recovery | This is a hard runtime failure for most profiles |
 | Worker heartbeat absent in distributed API profile | `degraded` or `unhealthy` | `not_ready` for distributed assumptions | limited metadata, diagnostics | distributed execution claims | Health and readiness should reflect profile dependency |
-| Sandbox/trust posture weaker than claimed | `degraded` | `not_ready` if claim affects supported mode | diagnostics | any mode relying on stronger isolation assumptions | Security degradation is operational degradation |
+| Sandbox/trust posture weaker than claimed | `degraded` | `not_ready` if claim affects supported mode | diagnostics | any mode relying on stronger isolation assumptions | Security degradation is operational degradation. *Note 2026-12-27:* `external_python_override_enabled` is `safe_degraded` (in-process execution stays blocked), so it does not block `/ready`; `plugin_hosts` and `plugin_sandbox_attestation` do. |
+| Agent-run rehydration failure *(added 2026-12-27)* | `degraded` | `not_ready` (`unsafe_degraded`) | metadata, diagnostics | parked (`waiting`) agent runs may not resume | `agent_run_rehydration_failed` |
+| Event-bus rehydration drain failure *(added 2026-12-27)* | `degraded` | `not_ready` (`unsafe_degraded`) | metadata, diagnostics | buffered resume events may be lost while the bus looks up | `event_bus_rehydration_drain_failed` |
+| Queue backend fell back to in-memory *(added 2026-12-27)* | `degraded` | single-instance: ready (`safe_degraded`); distributed-api: `not_ready` (`unsafe_degraded`) | local execution | durable queueing; cross-process dispatch | `queue_backend_fallback`; the classification follows `event_bus_required()` |
 | Partial dependency outage with safe documented fallback | `degraded` | may remain ready if fallback preserves supported guarantees | explicitly documented safe subset | full feature set | Fallback must be documented, not implied |
 
 ---
@@ -118,7 +133,7 @@ All three live in `AINDY/kernel/condition_codes.py`.
 
 | Condition code | Matrix row |
 |---|---|
-| `dynamic_registry_restore_failed` | Registry restore pending |
+| `dynamic_registry_restore_failed` | ~~Registry restore pending~~ *Corrected 2026-12-27:* restore **raised** (`unsafe_degraded`). "Restore pending" has no condition code: it is `/ready`'s `reason: "restore_pending"` before any restore result exists. |
 | `dynamic_registry_restore_incomplete` | Registry restore incomplete |
 | `redis_single_instance_mode` | Redis unavailable, event bus optional |
 | `event_bus_local_only` | Redis unavailable, event bus optional |
@@ -129,13 +144,17 @@ All three live in `AINDY/kernel/condition_codes.py`.
 | `wait_eus_rehydration_failed` | *Retired 2026-09-16 — never emitted (the EU-level rehydration step was removed)* |
 | `flow_run_rehydration_failed` | Flow-run rehydration failure |
 | `external_python_override_enabled` | Sandbox/trust posture weaker than claimed |
-| **`agent_run_rehydration_failed`** | **no row — see below** |
-| **`event_bus_rehydration_drain_failed`** | **no row — see below** |
-| **`queue_backend_fallback`** | **no row — see below** |
+| `agent_run_rehydration_failed` | Agent-run rehydration failure *(row added 2026-12-27)* |
+| `event_bus_rehydration_drain_failed` | Event-bus rehydration drain failure *(row added 2026-12-27)* |
+| `queue_backend_fallback` | Queue backend fell back to in-memory *(row added 2026-12-27)* |
 
-### Three conditions the matrix does not cover
+### Three conditions the matrix did not cover (rows added 2026-12-27)
 
-11 of the 14 emitted conditions have a row. These three do not, and each is the kind of thing
+*Update 2026-12-27:* all 13 emitted conditions now have a row (14 enum values, one retired). The
+three rows were taken from the classification `startup.py` already assigns, not invented. The
+2026-08-06 text follows.
+
+~~11 of the 14 emitted conditions have a row.~~ These three do not, and each is the kind of thing
 this document exists to make explicit:
 
 - **`agent_run_rehydration_failed`** — the matrix covers WAIT and flow-run rehydration failure
@@ -155,7 +174,8 @@ than invented here.
 
 Checked 2026-08-06: the four statuses this document uses — `healthy`, `degraded`, `not_ready`,
 `unhealthy` — are all real values the health router emits (`healthy` at `health_router.py:172`,
-`179`, `546`; `not_ready` with a `reason` such as `restore_pending` at `:634`). `PublicHealthStatus`
+`179`, `549`; `not_ready` with a `reason` such as `restore_pending` at `:637` — *line numbers
+updated 2026-12-27*). `PublicHealthStatus`
 separately defines `ok`/`degraded`/`unhealthy` for the public envelope. Both vocabularies are in
 use and neither is wrong; do not "unify" them without checking which surface each belongs to.
 
