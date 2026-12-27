@@ -1,17 +1,37 @@
 ---
 title: "Decision Log"
-last_verified: "2026-11-29"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
-﻿# Decision Log
+# Decision Log
 
 This document records high-value runtime decisions that should remain visible across refactors, releases, and cross-repo coordination.
 
 Its purpose is to reduce repeated re-litigation of core runtime decisions and to preserve the reasoning behind important boundaries and claims.
 
 This is not a full architecture history. It is a concise decision register.
+
+> **Re-verified 2026-12-26 (structure, not re-litigation).** Entries are records: none was
+> reopened or rewritten. Checked:
+> - **152 entries,** DEC-001..DEC-152, in order, with no gaps or duplicates.
+> - **Statuses:** every entry has one from the vocabulary below (146 `accepted`, 5 `declined`,
+>   1 `provisional`).
+> - **Guard:** `tests/unit/test_decision_log_integrity.py` passes.
+> - **Index:** CLAUDE.md §Recorded decisions names DEC-001..009 as a range and lists every id from DEC-010 on.
+> - **Citations:** every doc an entry cites exists. The two exceptions are labelled as the app's
+>   own files (`RUNTIME_2_25_0_UPGRADE.md`, `RUNTIME_2_29_1_UPGRADE.md`) and live in
+>   `aindy-apps-monolith`.
+>
+> Corrected: the "next tier … pending" paragraph under *Future Decisions To Record*. All six of
+> those designs' decisions have since been recorded, and their ids are now listed. Also removed:
+> an invisible byte-order mark before the title.
+>
+> Still **`provisional`**: DEC-009 (anchor the minimum stable downstream contract on
+> `/api/version`, `/health`, `/ready`). The stable surface has since been pinned elsewhere
+> (`PUBLIC_API_CONTRACT.md`, `_STABLE_SYSCALLS`, `SDK_CONTRACT.md`), but accepting or superseding
+> DEC-009 is the owner's call, so it is left as it stands.
 
 ---
 
@@ -1744,7 +1764,12 @@ now recorded (DEC-024..039); the paragraph stays as the record of how they arriv
 `docs/design/FR35_GUEST_LLM_USAGE_DESIGN.md` §8 (six) — recorded as DEC-040..045 (#712).
 **Next tier, filed 2026-09-17:** `EVENT_OUTBOX_DESIGN.md` §6 (three), `RECOVERY_GRANULARITY_DESIGN.md` §6 (four),
 `AUTHORITY_LIFETIME_DESIGN.md` §5 (four), `INITIATOR_IDENTITY_DESIGN.md` §5 (four), `AUDIT_CORRELATION_DESIGN.md` §4 (four),
-`EGRESS_INPROC_DESIGN.md` §5 (four) — pending. `HTTP-SCOPE-GAP-1` remainder and `CLI-EXEC-SURFACE-1` needed no design:
+`EGRESS_INPROC_DESIGN.md` §5 (four) — pending. *(Resolved, noted 2026-12-26: all recorded.
+Egress is DEC-048..051, audit correlation DEC-052..055, authority lifetime DEC-056..059, the
+event outbox DEC-060..062, recovery granularity DEC-063..066, and initiator identity DEC-145,
+which accepts all four but is **unbuilt**. The one design here with decisions still unrecorded
+is `RETRY_CLASSIFICATION_AND_CONTEXT_DESIGN.md` §9 (three left), whose carry half waits on
+RETRY-CONTEXT-1.)* `HTTP-SCOPE-GAP-1` remainder and `CLI-EXEC-SURFACE-1` needed no design:
 each is one decision, recorded PROVISIONAL as DEC-046 / DEC-047 and accepted (closing the entry) or declined by the owner.
 
 ---
