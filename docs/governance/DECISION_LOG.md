@@ -28,10 +28,8 @@ This is not a full architecture history. It is a concise decision register.
 > those designs' decisions have since been recorded, and their ids are now listed. Also removed:
 > an invisible byte-order mark before the title.
 >
-> Still **`provisional`**: DEC-009 (anchor the minimum stable downstream contract on
-> `/api/version`, `/health`, `/ready`). The stable surface has since been pinned elsewhere
-> (`PUBLIC_API_CONTRACT.md`, `_STABLE_SYSCALLS`, `SDK_CONTRACT.md`), but accepting or superseding
-> DEC-009 is the owner's call, so it is left as it stands.
+> DEC-009 was the one `provisional` entry. The owner accepted it the same day; see its entry.
+> Counts are now 147 `accepted`, 5 `declined`, 0 `provisional`.
 
 ---
 
@@ -239,7 +237,7 @@ Silence around unsupported modes encourages accidental over-claiming.
 ---
 
 ### DEC-009
-**Status:** `provisional`
+**Status:** `accepted` (2026-12-26 — the owner: "yes mark DEC-009 accepted"; `provisional` from 2026-05-31 until then)
 
 **Decision**
 The minimum stable downstream contract should be anchored first around `/api/version`, `/health`, `/ready`, and documented runtime status semantics.
@@ -255,6 +253,16 @@ These surfaces are the most important for operator truth and cross-repo coordina
 - `CROSS_REPO_COMPATIBILITY.md`
 - `RUNTIME_STABILITY_INDEX.md`
 - `RELEASE_GATES.md`
+
+**Accepted 2026-12-26.** Recorded as accepted because it had been carried out, not because
+anything changed. `RUNTIME_STABILITY_INDEX.md` marks `/api/version`, `/health` and `/ready`
+`stable`, and lists them first in its *Minimum Stable Set To Protect First*, followed by the
+health-vs-readiness semantics. `tests/unit/test_cross_repo_compatibility.py` pins the
+`/api/version` envelope and compatibility metadata, along with the status vocabularies:
+runtime condition codes, readiness-blocker codes, and flow-run and agent-run statuses. The stable
+surface has since grown past this anchor, to the stable syscalls (`_STABLE_SYSCALLS`),
+`PUBLIC_API_CONTRACT.md` and `SDK_CONTRACT.md`, as "anchored *first*" anticipated. It was not
+superseded: no later decision replaced it; later work built on it.
 
 ---
 
