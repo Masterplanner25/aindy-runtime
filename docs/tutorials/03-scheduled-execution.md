@@ -1,11 +1,22 @@
 ---
 title: "Tutorial 3 — Scheduled Intelligence"
-last_verified: "2026-09-21"
+last_verified: "2026-12-27"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Tutorial 3 — Scheduled Intelligence
+
+> **Re-verified 2026-12-27 by running it.** The step-by-step script (Steps 2–8) ran unmodified
+> against a local server built from `main` (Postgres 16 + pgvector, single-instance), with
+> aindy-sdk 1.2.1 and nodus-lang 6.7.0. Every call in the "Complete script" ran as part of it;
+> that block was not run separately. A `* * * * *` job was also scheduled to watch the scheduler:
+> it fired on the minute and recorded `last_run_at` and `last_run_status: success`. Corrected inline:
+> - `memory_writes_count` and `events_emitted` do **not** count `sys()` calls (both read 0 for
+>   this script; NODUS-RESULT-COUNTERS-1).
+> - `next_run_at` is set in the create response but always `None` in the listing
+>   (SCHEDULE-NEXT-RUN-1).
+> - The listing shows active jobs only.
 
 **Time:** ~7 minutes
 **Difficulty:** Intermediate
@@ -125,15 +136,22 @@ print(f"  node_count:    {out['node_count']}")
 ```
 Manual run...
   status:        SUCCESS   nodus: success
-  memory writes: 1
-  events:        1
+  memory writes: 0
+  events:        0
   briefing:      Daily briefing: 5 node(s) - 2 decisions, 3 outcomes, 0 insights.
   node_count:    5
 ```
 
-Your counts will differ with what the earlier tutorials left in memory. `memory_writes_count`
-and `events_emitted` come from the execution record and are the cheap way to confirm the
-script did what you think.
+Your counts will differ with what the earlier tutorials left in memory, and with the `_legacy/…`
+nodes the runtime captures on its own (Tutorial 1, Step 7). On an empty server the first run
+reported `1 node(s) - 0 decisions, 0 outcomes, 1 insights`, and that node was a capture.
+
+~~`memory_writes_count` and `events_emitted` come from the execution record and are the cheap way
+to confirm the script did what you think.~~ *Corrected 2026-12-27:* **both read 0 for this
+script**, although it wrote the briefing and emitted the event (Steps 6 and 7 find them). The two
+counters count only the guest's `remember()` host function and events on the Nodus VM's own bus.
+They never count `sys("sys.v1.memory.write", …)` or `sys("sys.v1.event.emit", …)`
+(NODUS-RESULT-COUNTERS-1). To confirm the work, read the memory back, as Step 7 does.
 
 ---
 
@@ -158,16 +176,21 @@ print(f"    next run: {job['next_run_at']}")
 
 ```
 Scheduling (09:00 UTC daily)...
-  ✓ job 6b1f…
+  ✓ job b9ec2597…
     name:     daily_briefing
     cron:     0 9 * * *
-    next run: None
+    next run: 2026-12-28T09:00:00+00:00
 ```
 
+*(Observed 2026-12-27.)*
+
 `POST /platform/nodus/schedule` (scope `flow.execute`). The response is the job record,
-**unwrapped** (unlike `nodus/run`). `next_run_at` reads `None` right after creation and — as
-observed live — stays `None` after a restart too; the row is `is_active: true` and the
-scheduler will fire it, but the field is not populated from the cron. Treat it as informational. You can pass `script` (inline source)
+**unwrapped** (unlike `nodus/run`). ~~`next_run_at` reads `None` right after creation and — as
+observed live — stays `None` after a restart too~~ *Corrected 2026-12-27:* the create response
+computes `next_run_at` from the cron (above). The listing in Step 4 never does: it is `None`
+there for every job (SCHEDULE-NEXT-RUN-1). The row is `is_active: true`, and the scheduler does
+fire it: a `* * * * *` job ran on the next minute and recorded `last_run_at` and
+`last_run_status: success`. Treat the listing's `next_run_at` as unset, not as "not scheduled". You can pass `script` (inline source)
 instead of `script_name`. Optional fields: `error_policy` (`fail` default), `max_retries`
 (1–10, default 3). The cron is validated with `CronTrigger.from_crontab()` before the row is
 written, so a bad expression is a 422 now, not a silent no-op at 09:00.
@@ -197,7 +220,9 @@ Scheduled jobs:
              last run: never
 ```
 
-The listing is `{"count": N, "jobs": [...]}`, unwrapped, scoped to your user.
+The listing is `{"count": N, "jobs": [...]}`, unwrapped, scoped to your user. *Noted 2026-12-27:*
+it returns active jobs only, so the `✗ inactive` branch never prints; a deleted job simply
+disappears from it. After a job has fired, `last run` shows its time and `success`.
 
 ---
 
