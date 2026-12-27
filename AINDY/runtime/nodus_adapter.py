@@ -1243,8 +1243,9 @@ def nodus_execute_node(state: dict, context: dict) -> dict:
             "run_id": run_id,
             "execution_unit_id": execution_unit_id,
             "status": nodus_result.status,
-            "events_emitted": len(nodus_result.emitted_events),
-            "memory_writes": len(nodus_result.memory_writes),
+            # NODUS-RESULT-COUNTERS-1 — includes the guest's sys() writes and emits.
+            "events_emitted": getattr(nodus_result, "events_emitted_count", len(nodus_result.emitted_events)),
+            "memory_writes": getattr(nodus_result, "memory_writes_count", len(nodus_result.memory_writes)),
             "error": nodus_result.error,
         },
         required=False,
@@ -1271,8 +1272,8 @@ def nodus_execute_node(state: dict, context: dict) -> dict:
         logger.info(
             "[nodus.execute] SUCCESS eu=%s events=%d writes=%d",
             execution_unit_id,
-            len(nodus_result.emitted_events),
-            len(nodus_result.memory_writes),
+            getattr(nodus_result, "events_emitted_count", len(nodus_result.emitted_events)),
+            getattr(nodus_result, "memory_writes_count", len(nodus_result.memory_writes)),
         )
         return {"status": "SUCCESS", "output_patch": output_patch}
 

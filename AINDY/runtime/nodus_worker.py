@@ -556,6 +556,29 @@ def _install_std_sys_guard() -> bool:
         return False
 
 
+_COUNTED_SYSCALL_ACTIONS = {"memory.write": "memory_writes", "event.emit": "events_emitted"}
+
+
+def _count_syscall_effect(counts: dict[str, int], name: Any, result: Any) -> None:
+    """NODUS-RESULT-COUNTERS-1: count a guest sys() call that wrote memory or emitted an event.
+
+    Only a `success` envelope counts. A `partial` or `unknown` one is not a completed write, and
+    an `error` did nothing. Matched on the action, so any version (`sys.v1.`, `sys.v2.`) counts.
+    Never raises: accounting must not fail a guest call.
+    """
+    try:
+        if not isinstance(result, dict) or result.get("status") != "success":
+            return
+        from AINDY.kernel.syscall_versioning import parse_syscall_name
+
+        _, action = parse_syscall_name(str(name))
+        key = _COUNTED_SYSCALL_ACTIONS.get(action)
+        if key is not None:
+            counts[key] = counts.get(key, 0) + 1
+    except Exception:  # noqa: BLE001
+        return
+
+
 def dispatch_worker_syscall(name: str, payload: Any, *, user_id: str) -> Any:
     """Dispatch a Nodus ``sys()`` call, ensuring app syscalls are registered first (FR-5b).
 
@@ -776,13 +799,21 @@ def run_one(payload: dict[str, Any]) -> dict[str, Any]:
         value = _prior_state_saved.get(key)
         return _json_safe(value) if value is not None else None
 
+    # NODUS-RESULT-COUNTERS-1 — what the guest's sys() calls did, counted apart from the
+    # deferral lists. Those lists are APPLIED by the parent (`_apply_deferred_memory_writes` /
+    # `_apply_deferred_events`); a sys() effect already happened in the dispatcher, so putting it
+    # there would write or emit it twice. The parent only adds these to the reported totals.
+    _syscall_effects = {"memory_writes": 0, "events_emitted": 0}
+
     def _sys_dispatch(name: str, payload_arg: Any) -> Any:
         """Dispatch a Nodus sys() call through the AINDY syscall layer.
 
         Delegates to the module-level ``dispatch_worker_syscall`` so the sys() path loads
         the app plugin stack (registering app syscalls) before dispatch — FR-5b.
         """
-        return dispatch_worker_syscall(name, payload_arg, user_id=user_id)
+        result = dispatch_worker_syscall(name, payload_arg, user_id=user_id)
+        _count_syscall_effect(_syscall_effects, name, result)
+        return result
 
     # GUEST-CONFINE-1 — the guest VM runs submitted script content, not first-party code, so
     # it is denied the three ambient host capabilities. Without these the VM defaults to
@@ -1167,6 +1198,8 @@ def run_one(payload: dict[str, Any]) -> dict[str, Any]:
                 "args_validation": _args_ledger.as_dict() if _args_ledger is not None else None,
                 "authority_negotiation": dict(_negotiation_tally) if _negotiation_tally is not None else None,
             }
+
+    result_payload["syscall_effects"] = dict(_syscall_effects)
 
     # ★ EXEC-ENV-BIND-1 phase 2 — release the guest's scratch root. Deliberately explicit
     # rather than left to garbage collection: a warm worker (NODUS-WARMPOOL-1) serves many
