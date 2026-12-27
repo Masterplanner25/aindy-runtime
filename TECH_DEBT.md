@@ -18571,3 +18571,27 @@ exists (SANDBOX-LAUNCHER-1). It becomes real the day the launcher does.
 read the active profile's `required_dependencies` so the contract and its enforcement cannot
 diverge. Add a unit test per profile that compares `requires` with `required_dependencies`.
 
+---
+
+## SYSCALL-STATUS-ENUM-1 — `SyscallResponseStatus` names two envelope statuses; the dispatcher emits four 🟡 P3 (found 2026-12-27, verifying `CONDITION_CODES.md`)
+
+**Status: OPEN.**
+
+`kernel/condition_codes.py::SyscallResponseStatus` is documented as "Top-level status field in
+every SyscallDispatcher response envelope". It has `SUCCESS` and `ERROR`. EFFECT-PARTIAL-1 added
+`partial` and `unknown`, which are defined separately as `kernel/syscall_outcome.py::ENVELOPE_STATUSES`,
+and the dispatcher's own docstring lists all four. `CONDITION_CODES.md` tells consumers to import
+the enum rather than copy strings, so a consumer that does exactly that has no name for half
+of the statuses it can receive.
+
+Nothing in the runtime imports `SyscallResponseStatus`; only
+`test_cross_repo_compatibility.py` checks that it imports. That test checks for removals only, so
+the enum can lag the real vocabulary forever.
+
+**Impact:** low. The dispatcher's rule is "treat any unrecognised status as not-success", and a
+consumer that follows it is safe. A consumer that switches exhaustively on the enum is not.
+
+**Fix:** add `PARTIAL` and `UNKNOWN` to `SyscallResponseStatus`, ideally derived from (or
+asserted equal to) `ENVELOPE_STATUSES`, so there is one vocabulary. Then add a test that the two
+sets are equal. Adding values is not a breaking change under the stability commitment.
+

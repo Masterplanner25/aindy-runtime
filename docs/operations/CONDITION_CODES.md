@@ -1,11 +1,23 @@
 ---
 title: "Operator-Facing Condition Codes"
 api_version: "1.0"
-last_verified: "2026-09-16"
+last_verified: "2026-12-27"
 status: current
 owner: "platform-team"
 ---
 # Operator-Facing Condition Codes
+
+> **Re-verified 2026-12-27** against `AINDY/kernel/condition_codes.py`, `startup.py`,
+> `health_service.py`, `syscall_dispatcher.py` and `syscall_outcome.py`. Several tables had fallen
+> behind the enums, all corrected inline:
+> - `FlowRunStatus` said `running`/`completed`; the engine writes `executing` and `success` too,
+>   and `completed` is a legacy value (RTR-3, 2026-07-08).
+> - `AgentRunStatus` was missing four states.
+> - `agent_run_rehydration_failed` was missing.
+> - The syscall envelope can also say `partial` and `unknown`, which `SyscallResponseStatus` does
+>   not name (filed SYSCALL-STATUS-ENUM-1).
+> - The observability dashboard does not show conditions.
+> - The compatibility test checks only that values are not *removed*.
 
 Stable reference for all condition codes, status strings, and state machine values
 returned by aindy-runtime to operators, automation tooling, the platform UI, and the
@@ -17,7 +29,9 @@ from there rather than duplicating the strings.
 **Stability commitment:** Removing or renaming a value in `RuntimeConditionCode` or
 `ReadinessBlockerCode` requires a MAJOR version bump and a `CROSS_REPO_COMPATIBILITY.md`
 notice. The entity status enums (`FlowRunStatus`, `AgentRunStatus`) are machine-verified
-in `tests/unit/test_cross_repo_compatibility.py`.
+in `tests/unit/test_cross_repo_compatibility.py`. *Corrected 2026-12-27:* that test checks that
+no listed value is **removed**. It does not check that this doc lists every value, or that the
+enum names every value the code writes. Both had drifted.
 
 ---
 
@@ -27,7 +41,9 @@ Codes emitted by `set_api_runtime_condition()` during startup. They appear in:
 
 - `/ready` response → `required_failures` list (when classification is `unsafe_degraded` or `startup_fatal`)
 - `/health` response → `runtime_conditions` array
-- `/platform/observability/dashboard` → conditions section
+- ~~`/platform/observability/dashboard` → conditions section~~ *Corrected 2026-12-27:* the
+  dashboard is a per-user flow summary (`flow_definitions_observability.py`) and never reads
+  runtime conditions. Use `/health` or `/ready`.
 
 Each condition carries a `classification` from `ConditionClassification`:
 
@@ -52,6 +68,7 @@ Each condition carries a `classification` from `ConditionClassification`:
 | `event_bus_rehydration_drain_failed` | `unsafe_degraded` | rehydration | Buffered event drain after rehydration failed; resume events may be lost |
 | `wait_eus_rehydration_failed` | `unsafe_degraded` | rehydration | **RETIRED 2026-09-16 — never emitted.** The step that raised it (`rehydrate_waiting_eus`) was removed; the code stays in the vocabulary so a dashboard filtering on it keeps parsing. Flow-run rehydration (`flow_run_rehydration_failed`, below) is the one that exists |
 | `flow_run_rehydration_failed` | `unsafe_degraded` | rehydration | FlowRun rehydration failed; waiting flows may not resume correctly |
+| `agent_run_rehydration_failed` | `unsafe_degraded` | rehydration | AgentRun rehydration failed; waiting agent runs may not resume safely (`startup.py`) *(added 2026-12-27)* |
 | `dynamic_registry_restore_failed` | `unsafe_degraded` | plugin_restore | Dynamic registry restore failed; runtime extensions were not restored from DB |
 | `dynamic_registry_restore_incomplete` | `unsafe_degraded` | plugin_restore | Registry restore incomplete; some flows, nodes, or webhooks missing |
 
@@ -86,6 +103,13 @@ Every `SyscallDispatcher.dispatch()` call returns an envelope with a top-level `
 |---|---|
 | `success` | Handler completed without exception |
 | `error` | Handler raised exception or input/output validation failed |
+| `partial` | *(added 2026-12-27)* A batched effect half-applied; `outcome` carries per-unit detail (EFFECT-PARTIAL-1) |
+| `unknown` | *(added 2026-12-27)* The effect's outcome cannot be known; replay holds it, never re-runs (EFFECT-OUTCOME-UNKNOWN-1) |
+
+*Corrected 2026-12-27:* `partial` and `unknown` are defined in `kernel/syscall_outcome.py`
+(`ENVELOPE_STATUSES`), not in `SyscallResponseStatus`, which still names only `success` and
+`error` (SYSCALL-STATUS-ENUM-1). **Treat any status you do not recognise as not-success and
+reconcile.** That is the dispatcher's own rule.
 
 The full envelope shape:
 
@@ -103,18 +127,28 @@ The full envelope shape:
 }
 ```
 
+*Added 2026-12-27:* the envelope also carries `outcome` (per-unit detail on `partial`/`unknown`)
+and `failure_class` (on `error` and `unknown`). The full shape is in the
+`syscall_dispatcher.py` module docstring.
+
 ---
 
 ## FlowRunStatus
 
 Lifecycle states for a `FlowRun` entity. Returned in flow execution responses.
 
+*Corrected 2026-12-27* (the enum changed in RTR-3, 2026-07-08; this table was not updated):
+
 | Value | Terminal | Meaning |
 |---|---|---|
-| `running` | No | Execution in progress |
+| `running` | No | Freshly started (the column default) |
+| `executing` | No | Claimed off a WAIT for a resume, or actively stepping |
 | `waiting` | No | Suspended on a WAIT node; resumes when matching event fires |
-| `completed` | Yes | Flow finished successfully |
-| `failed` | Yes | Flow terminated with error |
+| `success` | Yes | Flow finished successfully. **This is what the engine writes.** |
+| `failed` | Yes | Flow terminated with error (also written when a waiting run times out) |
+| `completed` | Yes | Legacy alias; the runtime no longer writes it. Kept so the enum is not narrowed. |
+
+Use `FLOW_TERMINAL_STATUSES` / `is_flow_terminal()`; never compare against one literal.
 
 The `waiting_for` field on `FlowRun` stores the event type being awaited
 (e.g. `__time_wait__` for timed waits, or an application-defined event name).
@@ -131,8 +165,15 @@ Lifecycle states for an `AgentRun` entity. Returned in agent execution responses
 | `approved` | No | Approved; execution may begin |
 | `executing` | No | Plan in progress |
 | `delegated` | No | Sub-agent dispatched; not yet terminal |
+| `awaiting_delegation` | No | *(added 2026-12-27)* Delegated child run held for the delegate's accept/reject (RTR-4; only with `AINDY_DELEGATION_HANDSHAKE`) |
+| `waiting` | No | *(added 2026-12-27)* Parked mid-plan on a WAIT step; rehydrated on restart |
 | `completed` | Yes | Agent run finished successfully |
 | `failed` | Yes | Agent run terminated with error |
+| `cancelled` | Yes | *(added 2026-12-27)* Operator cancel via `sys.v1.agent.cancel` |
+| `verify_failed` | Yes | *(added 2026-12-27)* Plan completed but declared post-conditions did not hold (DEC-110) |
+
+*Note 2026-12-27:* `reject_run` writes `rejected`, which is **not** in the enum. It is tracked as
+AGENT-STATUS-CENSUS-1; read that entry before relying on `is_agent_terminal()` for a rejected run.
 
 ---
 
