@@ -309,7 +309,17 @@ def list_nodus_scheduled_jobs(*, db: Session, user_id: str) -> list[dict]:
         .order_by(NodusScheduledJob.created_at.desc())
         .all()
     )
-    return [_serialize_job(r) for r in rows]
+    # SCHEDULE-NEXT-RUN-1: computed from each row's cron, exactly as the create path does. The
+    # list used to pass nothing, so every job read `next_run_at: None`, even one firing each minute.
+    return [_serialize_job(r, next_run_at=_next_run_for_cron(r.cron_expression)) for r in rows]
+
+
+def _next_run_for_cron(cron_expression: str) -> Optional[str]:
+    """The next fire time for a stored cron expression, or None if it no longer parses."""
+    try:
+        return _next_run(_parse_cron(cron_expression))
+    except ValueError:
+        return None
 
 
 def delete_nodus_scheduled_job(

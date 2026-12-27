@@ -188,7 +188,8 @@ Scheduling (09:00 UTC daily)...
 **unwrapped** (unlike `nodus/run`). ~~`next_run_at` reads `None` right after creation and — as
 observed live — stays `None` after a restart too~~ *Corrected 2026-12-27:* the create response
 computes `next_run_at` from the cron (above). The listing in Step 4 never does: it is `None`
-there for every job (SCHEDULE-NEXT-RUN-1). The row is `is_active: true`, and the scheduler does
+there for every job (SCHEDULE-NEXT-RUN-1; *fixed on `main` 2026-12-27, #1192: releases after
+2.47.0 show each job's next fire time in the listing too*). The row is `is_active: true`, and the scheduler does
 fire it: a `* * * * *` job ran on the next minute and recorded `last_run_at` and
 `last_run_status: success`. Treat the listing's `next_run_at` as unset, not as "not scheduled". You can pass `script` (inline source)
 instead of `script_name`. Optional fields: `error_policy` (`fail` default), `max_retries`

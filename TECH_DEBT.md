@@ -18670,7 +18670,16 @@ runs a script doing one `sys()` write and one emit and asserts both counters.
 
 ## SCHEDULE-NEXT-RUN-1 — the scheduled-job listing reports `next_run_at: None` for every job 🟡 P3 (found 2026-12-27, running `docs/tutorials/03-scheduled-execution.md`)
 
-**Status: OPEN.**
+**Status: CLOSED (2026-12-27, #1192).** `list_nodus_scheduled_jobs` now computes `next_run_at`
+per row with `_next_run(_parse_cron(row.cron_expression))`, the same call the create path makes.
+A stored cron that no longer parses reads `None` without breaking the list. It was checked against
+real APScheduler 3.11.3 outside pytest: an every-minute job showed the next minute, and a daily
+`0 9 * * *` job showed 09:00 UTC tomorrow. `tests/unit/test_schedule_next_run.py` (4 tests, all
+failing without the fix) drives the listing with a controllable trigger, because the vendored
+stub's `CronTrigger` has no `get_next_fire_time`, which is why no unit test could see this. What
+remains: nothing. Unreleased until the next release.
+
+*The original finding follows.*
 
 `nodus_schedule_service.py`: the create path returns
 `_serialize_job(job_row, next_run_at=_next_run(_trigger))`, which is computed from the cron. The list
