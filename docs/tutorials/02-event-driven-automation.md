@@ -1,17 +1,36 @@
 ---
 title: "Tutorial 2 — Event-Driven Automation"
-last_verified: "2026-09-21"
+last_verified: "2026-12-27"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Tutorial 2 — Event-Driven Automation
 
+> **Re-verified 2026-12-27 by running it.** The step-by-step script and the complete script ran
+> against a local server built from `main` (Postgres 16 + pgvector, single-instance, no Redis),
+> with aindy-sdk 1.2.1 and nodus-lang 6.7.0. **Steps 1–6 complete:** the resume delivers the
+> payload, the run ends `success`, and the approved insight is written. Also run live: the
+> optional `nodus_wait_resume_schema` snippet (an empty payload is refused with 422 and the run
+> stays `waiting`) and the one-call `await_event` form.
+>
+> The 2.13.0 notes below (`NODUS-RESUME-BRIDGE-1`, `RESUME-FANOUT-UNSCOPED-1`) are history.
+> Both fixes shipped in **2.14.0**, and every current release has them.
+>
+> Corrected inline:
+> - Step 4's webhook is refused for a `localhost` callback.
+> - Step 7 crashed on events whose `source` is `null`, and its expected output was out of date.
+> - The resume's events are now on the run's own trace.
+> - Phase 1's values can be read in phase 2 with `prior_state()`.
+> - A wait can now time out (`await_event_for`).
+
 **Time:** ~8 minutes
 **Difficulty:** Intermediate
 **What you'll build:** A Nodus script that suspends its run until a human approves, then
 finishes the work with the approval payload — no polling, no thread, no process held open.
 
+> *(History, kept for the record — every current release completes Step 6; see the banner above.)*
+>
 > **★ Read this first — version matters for Step 6.** Run live against **2.13.0** on
 > 2026-09-13, Steps 1–5 worked exactly as shown and **Step 6 did not complete**: the re-run
 > script never saw the approval and suspended again. That was a runtime defect, not a tutorial
@@ -150,9 +169,11 @@ if (received == nil) {
 ```
 
 `emit(...)` and `event.wait(...)` do not exist in the guest; the only exits are `sys()` and
-`set_state()`. `user_id` is an injected global. Do not rely on a phase-1 `set_state` value
+`set_state()`. `user_id` is an injected global. ~~Do not rely on a phase-1 `set_state` value
 being readable in phase 2 — the script's `output_state` is stored under `nodus_output_state`,
-not merged top-level (same defect family).
+not merged top-level (same defect family).~~ *Corrected 2026-12-27:* phase 2 still starts with
+an empty namespace (only `nodus_received_events` is seeded), but since **2.39.0** it can read
+what phase 1 saved with the read-only host function **`prior_state("task_count")`** (DEC-135).
 
 > **Since 2026-09-16 there is a one-call form (DEC-017):** `let approval = await_event("review.approved", <schema or nil>)`
 > halts the script at the call on the first run and returns the payload on the resumed run, so the
@@ -213,7 +234,7 @@ result = client.nodus.run_script(script_name="wait_resume", input={"sprint": "sp
 run_id = result["run_id"]
 print(f"  Run id:       {run_id}")
 print(f"  Flow status:  {result['status']}")          # WAITING
-print(f"  Nodus status: {result['nodus_status']}")    # None on 2.13.0; "waiting" after NODUS-RESUME-BRIDGE-1
+print(f"  Nodus status: {result['nodus_status']}")    # "waiting" (None on 2.13.0)
 ```
 
 **Observed output:**
@@ -223,8 +244,10 @@ Uploading script...
 Starting script (phase 1 — will suspend)...
   Run id:       173c40f1…
   Flow status:  WAITING
-  Nodus status: None            ← "waiting" on a runtime carrying NODUS-RESUME-BRIDGE-1's fix
+  Nodus status: waiting
 ```
+
+*(Observed 2026-12-27. On 2.13.0 `Nodus status` was `None`.)*
 
 `upload_script` is `POST /platform/nodus/upload` (aindy-sdk **≥ 1.0.1**; 1.0.0 sent `source`
 where the route wants `content` and 422'd — the SDK handoff). `run_script` is
@@ -281,6 +304,12 @@ except Exception as e:
 
 Needs `webhook.manage`. The response is the subscription record, unwrapped.
 
+*Corrected 2026-12-27:* **as written this step is refused** with 422: `callback_url targets a
+private/loopback host 'localhost'`. Webhook targets are checked against private and loopback
+addresses. For a local receiver, set `AINDY_ALLOW_PRIVATE_EXTENSION_TARGETS=true` on the server
+(only for an environment you trust), or point `callback_url` at a public endpoint you control.
+The `try` keeps the tutorial going either way.
+
 ---
 
 ## Step 5 — Approve it
@@ -302,8 +331,10 @@ print(f"  {resumed['data']['flow_run_resume_result']}")
 
 ```
 Approving...
-  {'run_id': '173c40f1…', 'resumed': True, 'results': [{'run_id': '173c40f1…', 'payload_injected': True}]}
+  {'run_id': 'a7969363…', 'resumed': True, 'results': [{'run_id': 'a7969363…', 'payload_injected': True, 'woken': True}]}
 ```
+
+*(Observed 2026-12-27; each result now also reports `woken`.)*
 
 The route checks the named run is yours and `waiting` on that `event_type` (404 / 400
 otherwise), injects the payload into its state, and publishes the event so the scheduler
@@ -319,7 +350,7 @@ re-enqueues it. The second execution is asynchronous.
 
 ---
 
-## Step 6 — Watch phase 2 … not complete (today)
+## Step 6 — Watch phase 2 complete
 
 ```python
 print("\nWatching the run after resume...")
@@ -336,7 +367,18 @@ steps = hist.get("flow_run_history_result", hist).get("history", [])
 print(f"  history: {[s['status'] for s in steps]}")
 ```
 
-**Observed output on 2.13.0:**
+**Observed output, 2026-12-27:**
+
+```
+Watching the run after resume...
+  status=executing waiting_for=review.approved  received={}
+  status=success   waiting_for=None  received={'review.approved': {'reviewer': 'shawn', 'approved': True, 'note': 'All tasks meet the sprint exit criteria. Ship it.'}}
+  history: ['WAIT', 'SUCCESS', 'SUCCESS']
+```
+
+The third history row is `nodus_record_outcome`, the runtime's follow-on node, not a re-run.
+
+**Observed output on 2.13.0 (history):**
 
 ```
 Watching the run after resume...
@@ -376,11 +418,55 @@ Everything that *did* happen is on the event graph, keyed by the run's `trace_id
 trace_id = run["trace_id"]                       # the run row's trace_id (Step 3), not the request's
 graph = client.get(f"/platform/observability/execution_graph/{trace_id}")["data"]["observability_rippletrace_result"]
 for ev in graph["nodes"]:
-    print(f"  {ev.get('source', '?'):22s} {ev.get('type', '?')}")
+    print(f"  {ev.get('source') or '?':22s} {ev.get('type') or '?'}")
 print(f"  ({len(graph['edges'])} causal edges)")
 ```
 
-**Observed output:**
+*Corrected 2026-12-27:* the print used `ev.get('source', '?')`, which returns `None` when the
+key is present but null, and `None` cannot be formatted. The `external.call.*` events have a
+null `source`, so the step crashed with `TypeError`. `or '?'` covers both cases.
+
+**Observed output, 2026-12-27** (phase 1, then the resume, on one graph):
+
+```
+  platform.nodus.run     execution.started
+  memory                 memory.write
+  memory                 reasoning.signal
+  flow                   execution.started
+  flow                   flow.node.started
+  nodus                  nodus.execute.started
+  flow                   flow.node.completed
+  flow                   flow.waiting
+  syscall_dispatcher     syscall.executed
+  memory                 memory.write
+  memory                 reasoning.signal
+  ?                      external.call.started
+  ?                      external.call.rejected
+  platform.nodus.run     execution.completed
+  flow                   flow.node.started
+  nodus                  nodus.event.wait_resumed
+  nodus                  nodus.execute.started
+  nodus                  nodus.execute.completed
+  flow                   flow.node.completed
+  flow                   flow.node.started
+  flow                   flow.node.completed
+  memory                 memory.write
+  memory                 reasoning.signal
+  flow                   execution.completed
+  system_event:flow      insight
+  system_event:platform.nodus.run insight
+  (23 causal edges)
+```
+
+Three things changed since the output below was recorded:
+- **The resume is on the run's own trace.** `nodus.event.wait_resumed` and phase 2's events are
+  on the same graph as phase 1.
+- **Memory writes show up as events.** Each guest `memory.write` appears with its `reasoning.signal`.
+- **The `external.call.*` pair is the embedding provider call behind a memory write.** On this
+  test server, with no working provider key, the circuit breaker had opened, so it reads
+  `rejected` (DEC-151). With a working key it is `completed`.
+
+**Observed output (2.14.0 era, history):**
 
 ```
   platform.nodus.run     execution.started
@@ -405,7 +491,8 @@ parked the unit of every `GET …/runs/{id}` of a waiting run on an app-profile 
 per read, which is how it was found. This is phase 1 only: the resume's own events
 (`nodus.event.wait_resumed`, the second `flow.waiting`) carry the *resume request's* trace id,
 not the run's, so they are on a different graph. Two traces for one run is itself a thing to
-know.
+know. *(Corrected 2026-12-27: no longer true. The 2026-12-27 run above shows the resume on the
+run's own trace.)*
 
 ---
 
@@ -442,7 +529,7 @@ for _ in range(10):
     run = client.get(f"/platform/flows/runs/{run_id}")["data"]["flow_run_get_result"]
     if run["status"] in ("success", "failed"):
         break
-print(f"Final status: {run['status']}  (2.13.0: 'waiting' again — NODUS-RESUME-BRIDGE-1; fixed after)")
+print(f"Final status: {run['status']}")          # success
 for node in client.memory.read(f"/memory/{TENANT}/insights/**")["data"]["nodes"]:
     print(f"Insight: {node['content']}")
 ```
@@ -465,14 +552,18 @@ tutorial_02.py                          wait_resume.nd
 
 The waiting run costs nothing while it waits — a database row and a scheduler entry — and it
 survives a restart. That property is real. Delivering the answer *into* the script is real from
-the first release after 2.13.0; on 2.13.0 it is the step that does not happen.
+the first release after 2.13.0; on 2.13.0 it is the step that does not happen. *(2026-12-27: every
+row above is ✓ on every current release.)*
 
 ---
 
 ## What if the approval never comes?
 
-The run stays `waiting`. There is no per-wait timeout on this path today; an operator cancels
-it or resumes it with a rejection. `GET /platform/flows/runs?status=waiting` lists them
+The run stays `waiting`. ~~There is no per-wait timeout on this path today;~~ an operator cancels
+it or resumes it with a rejection. *Corrected 2026-12-27:* since **2.39.0** a guest can wait
+with a deadline: `await_event_for("review.approved", nil, 3600)` resumes the run after the time
+passes with `{"timed_out": true, "deadline": …}` instead of the payload (DEC-136). The
+two-phase `nodus_wait_*` form used on this page has no deadline. `GET /platform/flows/runs?status=waiting` lists them
 (`platform.admin`).
 
 ---
