@@ -18478,3 +18478,30 @@ still green with ecdsa absent. Add a `changelog.d/` fragment, because it changes
 check means. Optionally, add a unit test that asserts every `--ignore-vuln` id in
 `security-audit.yml` appears under **Accepted Findings** in `SECURITY_POLICY.md`, so the two
 cannot disagree again.
+
+---
+
+## PROFILE-STABILITY-DRIFT-1 — the code labels both distributed deployment profiles `stable`; `PROFILE_SUPPORT_MATRIX.md` says `supported with constraints` 🟡 P3 (found 2026-12-27, verifying `PROFILE_SUPPORT_MATRIX.md`)
+
+**Status: OPEN.**
+
+`deployment_contract.py::_deployment_profile_contracts()` gives each profile a `stability` field.
+`single-instance`, `distributed-api` and `distributed-worker` all say `"stable"`, and
+`hostile-third-party` says `"experimental"`. `deployment_contract_summary()` serves the API
+profiles as `supported_profiles` in the health payloads, so a consumer reads the distributed API
+profile as stable.
+
+`PROFILE_SUPPORT_MATRIX.md` is the support claim. It rates multi-instance distributed
+`supported with constraints`, and FR-15 (P0) is open against exactly that topology: dispatch is
+serialised and the distributed fix has dev-host evidence only. `DEPLOYMENT_PROFILES.md` says its
+rows "describe mechanics" and defers the support level to the matrix, but the code field is
+named `stability`, not `mechanics`, and nothing compares it with the matrix.
+
+**Impact:** low. No code branches on the field (it is only served). The risk is an operator or
+SDK reading `stable` as the support level the docs deliberately withhold.
+
+**Fix (pick one):** rename or re-document the field so it plainly means "the mechanics are
+settled"; or carry the matrix's support level in the payload (`support_level`) and add a unit test
+that pins it to the matrix row. Do not change the doc's level to match the code while FR-15 is
+open.
+
