@@ -43,6 +43,7 @@ doc or the code, and either way it gets fixed rather than caveated.
 **Contracts** — numbered invariants with enforcement points and the tests that pin them
 - [`EXECUTION_CONTRACT.md`](runtime/EXECUTION_CONTRACT.md) — how work is structured, persisted and observed
 - [`EXECUTION_INVARIANTS.md`](runtime/EXECUTION_INVARIANTS.md) — behaviours preserved across refactors and releases
+- [`DURABLE_STATE_OWNERSHIP_CONTRACT.md`](runtime/DURABLE_STATE_OWNERSHIP_CONTRACT.md) — which component owns each piece of durable state, and how a replay or re-drive treats it
 - [`IDEMPOTENCY_CONTRACT.md`](runtime/IDEMPOTENCY_CONTRACT.md) — how an effect is prevented from happening twice; `EffectRecord`
 - [`SANDBOX_CONTRACT.md`](runtime/SANDBOX_CONTRACT.md) — how far code the runtime did not author can reach; the three seams
 - [`RETRY_POLICY.md`](runtime/RETRY_POLICY.md) — retry semantics and the retryability classifier
@@ -111,6 +112,7 @@ Version-to-version moves are [`upgrades/`](upgrades/README.md), not here.
 - [`AGENT_WORKING_RULES.md`](governance/AGENT_WORKING_RULES.md) — what an agent may change without approval, what needs sign-off, and the §8 proposal-first rule. **`CLAUDE.md` names this as its companion.**
 - [`INVARIANTS.md`](governance/INVARIANTS.md) — the runtime-owned invariants every change is reviewed against; design docs cite "invariants touched" from here
 - [`ERROR_HANDLING_POLICY.md`](governance/ERROR_HANDLING_POLICY.md) — the runtime-owned error-handling policy
+- [`AGENT_EXPERIENCE.md`](governance/AGENT_EXPERIENCE.md) — problems agents hit here, keyed by the error text they saw; **grep it first on an unfamiliar failure**. `CLAUDE.md` names it as a companion.
 
 **Release**
 - [`RELEASE_CHECKLIST.md`](governance/RELEASE_CHECKLIST.md) — the per-release verification steps, including writing the upgrade handoff
