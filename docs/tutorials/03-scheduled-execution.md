@@ -152,6 +152,9 @@ script**, although it wrote the briefing and emitted the event (Steps 6 and 7 fi
 counters count only the guest's `remember()` host function and events on the Nodus VM's own bus.
 They never count `sys("sys.v1.memory.write", …)` or `sys("sys.v1.event.emit", …)`
 (NODUS-RESULT-COUNTERS-1). To confirm the work, read the memory back, as Step 7 does.
+*Fixed on `main` 2026-12-27 (#1193):* releases after 2.47.0 count completed `sys()` writes and
+emits too, so this script reports `memory writes: 1` and `events: 1`. A refused or
+partly-applied call is not counted.
 
 ---
 

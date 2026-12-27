@@ -165,7 +165,11 @@ def _fmt_run_result(resp: dict) -> str:
     events = resp.get("events") or []
     mem_writes = resp.get("memory_writes") or []
     lines.append("")
-    lines.append(f"events_emitted: {len(events)}   memory_writes: {len(mem_writes)}")
+    # NODUS-RESULT-COUNTERS-1 — the record's counts include the guest's sys() writes and emits;
+    # the lists hold only the deferred ones.
+    events_emitted = resp.get("events_emitted", len(events))
+    memory_writes = resp.get("memory_writes_count", len(mem_writes))
+    lines.append(f"events_emitted: {events_emitted}   memory_writes: {memory_writes}")
 
     if error:
         lines.append("")

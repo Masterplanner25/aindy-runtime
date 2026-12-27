@@ -929,6 +929,15 @@ def _dur_effect_scope(context: dict, state: dict) -> str:
     return f"{node}:{seg}" if seg else node
 
 
+def _effect_count(nodus_result: object, total_attr: str, list_attr: str) -> int:
+    """NODUS-RESULT-COUNTERS-1: the run's total, or the list length when no integer total exists
+    (an older result shape, or a test double that answers None for unknown attributes)."""
+    total = getattr(nodus_result, total_attr, None)
+    if isinstance(total, int):
+        return total
+    return len(getattr(nodus_result, list_attr, None) or [])
+
+
 @register_node("nodus.execute")
 def nodus_execute_node(state: dict, context: dict) -> dict:
     """
@@ -1243,8 +1252,9 @@ def nodus_execute_node(state: dict, context: dict) -> dict:
             "run_id": run_id,
             "execution_unit_id": execution_unit_id,
             "status": nodus_result.status,
-            "events_emitted": len(nodus_result.emitted_events),
-            "memory_writes": len(nodus_result.memory_writes),
+            # NODUS-RESULT-COUNTERS-1 — includes the guest's sys() writes and emits.
+            "events_emitted": _effect_count(nodus_result, "events_emitted_count", "emitted_events"),
+            "memory_writes": _effect_count(nodus_result, "memory_writes_count", "memory_writes"),
             "error": nodus_result.error,
         },
         required=False,
@@ -1271,8 +1281,8 @@ def nodus_execute_node(state: dict, context: dict) -> dict:
         logger.info(
             "[nodus.execute] SUCCESS eu=%s events=%d writes=%d",
             execution_unit_id,
-            len(nodus_result.emitted_events),
-            len(nodus_result.memory_writes),
+            _effect_count(nodus_result, "events_emitted_count", "emitted_events"),
+            _effect_count(nodus_result, "memory_writes_count", "memory_writes"),
         )
         return {"status": "SUCCESS", "output_patch": output_patch}
 

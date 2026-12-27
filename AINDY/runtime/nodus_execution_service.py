@@ -30,6 +30,13 @@ from AINDY.agents.authority_negotiation import (  # noqa: E402
 )
 
 
+def _count(nodus_result, total_attr: str, list_attr: str) -> int:
+    total = getattr(nodus_result, total_attr, None)
+    if isinstance(total, int):
+        return total
+    return len(getattr(nodus_result, list_attr, []) or [])
+
+
 def build_nodus_execution_summary(nodus_result) -> dict[str, Any]:
     """
     Normalize a Nodus runtime result into the shared summary shape used by flow
@@ -38,8 +45,9 @@ def build_nodus_execution_summary(nodus_result) -> dict[str, Any]:
     return {
         "status": getattr(nodus_result, "status", None),
         "output_state": getattr(nodus_result, "output_state", {}) or {},
-        "events_emitted": len(getattr(nodus_result, "emitted_events", []) or []),
-        "memory_writes": len(getattr(nodus_result, "memory_writes", []) or []),
+        # NODUS-RESULT-COUNTERS-1 — sys() effects included; the lists alone missed them.
+        "events_emitted": _count(nodus_result, "events_emitted_count", "emitted_events"),
+        "memory_writes": _count(nodus_result, "memory_writes_count", "memory_writes"),
         "simulated_effects": list(getattr(nodus_result, "simulated_effects", []) or []),
         "error": getattr(nodus_result, "error", None),
     }

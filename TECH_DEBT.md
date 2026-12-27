@@ -18646,7 +18646,20 @@ are invisible to an orchestrator that only polls `/ready`.
 
 ## NODUS-RESULT-COUNTERS-1 — `memory_writes_count` and `events_emitted` on a Nodus run ignore every `sys()` call 🟡 P3 (found 2026-12-27, running `docs/tutorials/03-scheduled-execution.md`)
 
-**Status: OPEN.**
+**Status: CLOSED (2026-12-27, #1193).** The worker's `sys` host function now tallies each
+completed (`status: success`) `memory.write` and `event.emit`, matched on the action, so any
+version counts. It returns the tally as `syscall_effects` beside the deferral lists, **never
+inside them**: the parent applies those lists, so putting a `sys()` effect there would write or
+emit it twice. `NodusExecutionResult` gains `memory_writes_count` / `events_emitted_count`, which
+are list length plus `syscall_effects`. `build_nodus_execution_summary`, the
+`nodus.execute.completed` payload, the success log and the CLI read those. A reply with no
+`syscall_effects` (an older warm worker) falls back to the list lengths.
+`tests/unit/test_nodus_result_counters.py` (12 tests, all failing without the fix) runs a real guest
+script through `run_one`, with only the dispatcher stubbed, and drives the parent through
+`run_script` to check that the applied lists are unchanged. What remains: nothing. Unreleased
+until the next release.
+
+*The original finding follows.*
 
 `POST /platform/nodus/run`'s execution record (and the scheduled-job outcome in
 `nodus_schedule_service.py`, which copies them) reports `memory_writes_count` and `events_emitted`.

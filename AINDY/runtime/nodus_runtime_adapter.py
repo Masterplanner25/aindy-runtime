@@ -145,6 +145,20 @@ class NodusExecutionResult:
     # AGENT-HARDEN-4 — predicted "would-write" intents from a simulate-mode run
     # (empty for a normal run).
     simulated_effects: list[dict[str, Any]] = field(default_factory=list)
+    # NODUS-RESULT-COUNTERS-1 — memory writes and events the guest's sys() calls completed
+    # (`{"memory_writes": n, "events_emitted": m}`). Counts only: those effects already happened
+    # in the dispatcher, so they are never in the deferral lists above, which get applied.
+    syscall_effects: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def memory_writes_count(self) -> int:
+        """Every memory write the run made: deferred `remember()` writes plus sys() writes."""
+        return len(self.memory_writes or []) + int((self.syscall_effects or {}).get("memory_writes") or 0)
+
+    @property
+    def events_emitted_count(self) -> int:
+        """Every event the run emitted: VM-bus events plus sys() emits."""
+        return len(self.emitted_events or []) + int((self.syscall_effects or {}).get("events_emitted") or 0)
 
 
 class NodusRuntimeAdapter:
@@ -357,6 +371,7 @@ class NodusRuntimeAdapter:
         emitted_events = list(result.get("emitted_events") or [])
         memory_writes = list(result.get("memory_writes") or [])
         simulated_effects = list(result.get("simulated_effects") or [])
+        syscall_effects = dict(result.get("syscall_effects") or {})
         # FR-35 — the fourth deferred collection: tokens the guest spent, recorded HERE under the
         # run's real subject. Applied before the waiting branch: a segment that parks still spent.
         _apply_deferred_llm_usage(result.get("llm_usage"), context, trace_id=trace_id)
@@ -390,6 +405,7 @@ class NodusRuntimeAdapter:
                 error=worker_error,
                 raw_result=result,
                 simulated_effects=simulated_effects,
+                syscall_effects=syscall_effects,
             )
 
         _apply_deferred_memory_writes(self._db, memory_writes, context)
@@ -410,6 +426,7 @@ class NodusRuntimeAdapter:
             error=error,
             raw_result=result,
             simulated_effects=simulated_effects,
+            syscall_effects=syscall_effects,
         )
 
 
