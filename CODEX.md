@@ -6,7 +6,8 @@ repository, and everything that used to live here was a copy of part of it.
 Also read
 [`docs/governance/AGENT_WORKING_RULES.md`](docs/governance/AGENT_WORKING_RULES.md)
 for the collaboration boundaries — what may change without approval, what needs sign-off, and
-what needs a written proposal before any implementation (§8).
+what needs a written proposal before any implementation (§8), and what to do at a boundary you
+cannot resolve (§8a: stop and say so).
 
 ---
 

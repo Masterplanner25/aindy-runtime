@@ -29,7 +29,7 @@ This is not a full architecture history. It is a concise decision register.
 > an invisible byte-order mark before the title.
 >
 > DEC-009 was the one `provisional` entry. The owner accepted it the same day; see its entry.
-> Counts are now 147 `accepted`, 5 `declined`, 0 `provisional`.
+> Counts through DEC-152: 147 `accepted`, 5 `declined`, 0 `provisional`.
 
 ---
 
@@ -2752,3 +2752,14 @@ Measured 2026-12-25 against the app at `81c76c9`: its production code imported 2
 
 **Related Docs**
 - `docs/runtime/PUBLIC_API_CONTRACT.md`; `AINDY/platform_layer/__init__.py` (`__all__`, `PUBLIC_MODULES`); `tests/unit/test_platform_layer_boundary.py`; `TECH_DEBT.md` `API-CONTRACT-UNENFORCED-1`
+
+### DEC-153
+**Status:** `accepted` (2026-12-26 — the owner: "add the rule")
+
+**Decision — `AGENT_WORKING_RULES.md` gains §8a: an agent at a boundary it cannot resolve stops and says so. It names the boundary and its options with a recommendation, leaves the disputed thing as it is while doing the rest of the task, corrects its own earlier mistakes openly, and records the answer where it binds.**
+
+**Why**
+`CODEX.md` had pointed agents to this doc for "how to behave at a boundary you cannot resolve" since #369 (2026-08-05), and no such section ever existed (found in #1170). The practice was already how work here is done; it was written down nowhere an agent is sent. Declined: a looser "ask when unsure", which leaves the agent to decide what counts as unsure. The rule lists the cases instead: unclear approval tier, two sources disagreeing, a finding outside the task, and the agent's own earlier error.
+
+**Related Docs**
+- `docs/governance/AGENT_WORKING_RULES.md` §8a; `CODEX.md`; `CLAUDE.md` (header companion line)
