@@ -4,6 +4,52 @@
 
 _Nothing yet._
 
+## 2.47.0 — 2026-12-27
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.47.0.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). No dependency changes in the Python package;
+no ui-kit or aindy-sdk release.
+
+- **A provider with no API key is no longer called (DEC-155).** If a provider in your chain has no key, it is now
+  refused locally instead of answering 401, and the chain moves to the next provider at once. Nothing changes for a
+  provider whose key is set.
+- **The `ENV=dev` startup API-key step is removed.** If any server ever ran with `ENV=dev`, check for a platform key
+  named `dev-key` and revoke it if you do not use it.
+
+### Changed — five modules the app already imports are now public import targets (DEC-152, #1106)
+
+- `AINDY.agents.runtime_api`, `AINDY.platform_layer.connector_service`, `AINDY.platform_layer.email_channel`,
+  `AINDY.platform_layer.provider_keys` and `AINDY.platform_layer.llm_client` move into
+  `PUBLIC_API_CONTRACT.md`'s public list; the four `platform_layer` ones join `platform_layer.__all__`. They were
+  built for the app to call, but the contract never listed them, so a change to them was never announced as an
+  API change. From now on it is.
+- The 19 other runtime modules the app imports outside the contract are listed transitional (12 from `apps/`, 7
+  from the app's tooling). Measured 2026-12-25 against the app on 2.46.0; nothing yet checks app → runtime imports
+  (`API-CONTRACT-UNENFORCED-1`).
+
+### Removed — the undocumented `ENV=dev` startup API-key step (#1187)
+
+- When `ENV` was exactly `dev` and `AINDY_API_KEY` was set, startup created a platform API key
+  from `AINDY_API_KEY`. The step was undocumented and untested, and it duplicated the documented
+  paths. It is gone; no other `ENV` value ever ran it.
+- To get an admin, use `AINDY_BOOTSTRAP_ADMIN_EMAIL` or `aindy-runtime auth promote-admin <email>`.
+  To get a key, use `POST /platform/keys`. Nothing is deleted from your database: if a server ran
+  with `ENV=dev`, a key named `dev-key` may exist, so revoke it if you do not use it.
+- A new census test pins every place that can grant admin: the bootstrap email, the
+  `promote-admin` CLI and the admin promote route (`tests/unit/test_admin_grant_sites.py`).
+
+### Fixed — a provider with no API key configured is no longer called (DEC-155, #1188)
+
+- With no key set (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `AZURE_OPENAI_API_KEY` with its endpoint,
+  or `ANTHROPIC_API_KEY`), the client used a placeholder key and sent the request anyway, request
+  body included, and got a 401. On a server without `OPENAI_API_KEY`, every memory write's
+  embedding request went to the provider three times before the circuit breaker opened. Now the
+  call is refused locally with `LLMProviderNotConfiguredError` and nothing is sent.
+- The refusal is not retried, does not open the circuit, and reserves no budget. The embedding
+  sweep stops on it. Nodes stay pending and are embedded once a key is configured. Where it is
+  recorded, it is `external.call.rejected` (operational), not `external.call.failed`.
+- No change when a key is set, or for per-user provider keys (FR-59).
+
 ## 2.46.0 — 2026-12-25
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.46.0.md`.
