@@ -72,9 +72,17 @@ class ReadinessBlockerCode(str, Enum):
 
 
 class SyscallResponseStatus(str, Enum):
-    """Top-level status field in every SyscallDispatcher response envelope."""
+    """Top-level status field in every SyscallDispatcher response envelope.
+
+    THE envelope status vocabulary: ``kernel/syscall_outcome.py`` builds ``ENVELOPE_STATUS_*``
+    and ``ENVELOPE_STATUSES`` from these members (SYSCALL-STATUS-ENUM-1). ``PARTIAL`` and
+    ``UNKNOWN`` came with EFFECT-PARTIAL-1 / EFFECT-OUTCOME-UNKNOWN-1 and were missing here until
+    2026-12-27. A consumer must still treat any value it does not recognise as not-success.
+    """
 
     SUCCESS = "success"
+    PARTIAL = "partial"
+    UNKNOWN = "unknown"
     ERROR = "error"
 
 

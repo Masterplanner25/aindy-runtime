@@ -109,7 +109,10 @@ Every `SyscallDispatcher.dispatch()` call returns an envelope with a top-level `
 *Corrected 2026-12-27:* `partial` and `unknown` are defined in `kernel/syscall_outcome.py`
 (`ENVELOPE_STATUSES`), not in `SyscallResponseStatus`, which still names only `success` and
 `error` (SYSCALL-STATUS-ENUM-1). **Treat any status you do not recognise as not-success and
-reconcile.** That is the dispatcher's own rule.
+reconcile.** That is the dispatcher's own rule. *Fixed on `main` 2026-12-27 (#1195):*
+`SyscallResponseStatus` names all four values, and `syscall_outcome` builds `ENVELOPE_STATUSES`
+from it, so there is one vocabulary. This ships in the release after 2.47.0. The not-success rule
+still holds for any value added later.
 
 The full envelope shape:
 

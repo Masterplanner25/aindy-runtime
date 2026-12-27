@@ -509,6 +509,13 @@ _STABLE_FLOW_RUN_STATUSES = [
     "completed",  # legacy alias, retained on the stable surface
 ]
 
+_STABLE_SYSCALL_RESPONSE_STATUSES = [
+    "success",
+    "partial",  # EFFECT-PARTIAL-1; named on the enum 2026-12-27 (SYSCALL-STATUS-ENUM-1)
+    "unknown",  # EFFECT-OUTCOME-UNKNOWN-1; named on the enum 2026-12-27
+    "error",
+]
+
 _STABLE_AGENT_RUN_STATUSES = [
     "pending_approval",
     "approved",
@@ -569,6 +576,18 @@ def test_condition_classifications_stable_operator():
     assert missing == [], (
         f"Stable ConditionClassification value(s) removed: {missing}. "
         "These classifications gate /ready readiness. "
+        "See docs/operations/CONDITION_CODES.md."
+    )
+
+
+def test_syscall_response_statuses_stable_operator():
+    """SyscallResponseStatus values must not be removed: consumers branch on the envelope status."""
+    from AINDY.kernel.condition_codes import SyscallResponseStatus
+
+    enum_values = {member.value for member in SyscallResponseStatus}
+    missing = [s for s in _STABLE_SYSCALL_RESPONSE_STATUSES if s not in enum_values]
+    assert missing == [], (
+        f"Stable SyscallResponseStatus value(s) removed: {missing}. "
         "See docs/operations/CONDITION_CODES.md."
     )
 
