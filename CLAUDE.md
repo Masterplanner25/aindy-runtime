@@ -219,7 +219,9 @@ the run date (`gh run list --workflow=… --branch …`) before citing it; it al
 
 Numbers are sequential per prefix and never reused (next: **FR-73**, **IDEM-16**). Closing an entry:
 `Status: CLOSED (YYYY-MM-DD)` + what shipped and what remains. **Write findings in `TECH_DEBT.md`,
-not here** — the registry below is one line per item, enforced by
+not here** — the registry below is one line per item, and only for an item an agent must know
+before changing code: P0–P2, or a P3 that is a trap. A doc-drift or test-gap P3 lives in
+`TECH_DEBT.md` alone (DEC-154). It is enforced by
 `tests/unit/test_debt_registry_accuracy.py` (UTF-8 byte cap per entry; a closed entry may not sit
 under `### Open`; the registry may not exceed 60% of this file). **Measure the whole file before and
 after a trim** — #487 reported −15 KB while the file grew 18 KB. Provenance tags like *(Aider
@@ -259,19 +261,10 @@ A soak assertion must not be stricter than the contract.
 - **SANDBOX-GATE-ORDER-1** — the escape suite runs on the tag but `publish.yml` doesn't wait for it: the "gate" is checked after the wheel ships.
 - **SDK-CONTRACT-SYNC-1** — `SDK_CONTRACT.md`'s stable-syscall table is a hand copy of `_STABLE_SYSCALLS`. It missed two SDK-called syscalls for four months, and nothing compares them.
 - **EXT-ABI-REMOVAL-1** — the FR-23 deprecated `registry.register_syscall` / `register_agent_tool` passed their removal window at 2.14 and are still present; nothing schedules removal.
-- **MEMORY-INGEST-UNREACHABLE-1** — P3: the symbolic memory-ingest queue starts on boot and shows on health, but its only producer (`ingest_paths`) has no caller.
 - **WATCHER-FLOW-OWNERSHIP-1** — P3: runtime-owned `/watcher/signals` runs an app-registered flow/syscall; a bare runtime answers 500 to the SDK's watcher client.
-- **REHYDRATION-GUARD-TESTS-1** — P3: #685 deleted `test_rehydration_paths.py`; flow rehydration's already-registered and no-wait-condition skips are untested.
-- **SYSCALL-REF-SYNC-1** — P3: `SYSCALL_REFERENCE.md` claims registry-generated values; nothing checks it, and its payload tables drifted (`memory.write` `significance` is ignored).
 - **UI-BOOT-MODE-UNWIRED-1** — P3: the platform SPA mounts `SystemProvider skipBoot`, so `boot_mode` is always `"unknown"` and its runtime-only branches never run; the CI pin guards an unread field.
 - **NODUS-MEMORY-IMMEDIATE-1** — P3: guest `remember()` commits per call (a failed script keeps its nodes); the deferred-write path was never registered. Docs said deferred.
 - **RUNTIME-ONLY-UVICORN-1** — P3: `uvicorn AINDY.runtime_only:app` never sets `AINDY_BOOT_MODE`; from an apps checkout it boots the app profile. Only `aindy-runtime serve` selects runtime-only.
-- **ERROR-SHAPE-DRIFT-1** — P3: 5 of 9 exception handlers (429, queue, mongo, db, circuit) deviate from the `{error, message, details}` contract; the catch-all logs no traceback.
-- **DOCS-INDEX-SYNC-1** — P3: `docs/README.md` claims to list every live doc; nothing checks it (two were missing, added 12-26).
-- **AUDIT-DEAD-IGNORE-1** — P3: `security-audit.yml` still passes `--ignore-vuln CVE-2024-23342` (ecdsa) that the policy says was removed 10-08; suppresses nothing today, blinds the check if ecdsa returns.
-- **PROFILE-STABILITY-DRIFT-1** — P3: `deployment_contract.py` labels `distributed-api`/`-worker` `stable` on the health payloads; `PROFILE_SUPPORT_MATRIX.md` says `supported with constraints` (FR-15 open). Nothing ties them.
-- **MACOS-SANDBOX-CERT-1** — P3: `macos-sandbox.yml` has never run and installs only pytest (collection fails on `fastapi`); macOS is container-grade by detection, never certified.
-- **HOSTILE-PROFILE-REQUIRES-1** — P3: `redis_required()` tests `distributed-api` only, so `hostile-third-party` skips the worker-presence and Redis-critical checks its contract declares. Inert until SANDBOX-LAUNCHER-1.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
@@ -338,6 +331,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - A circuit refusal is not an audit event; the embedding sweep stops on one (FR-72): DEC-151
 - App import contract: five modules public, nineteen transitional: DEC-152
 - Agent rule: at a boundary it cannot resolve, stop and say so (AGENT_WORKING_RULES §8a): DEC-153
+- The CLAUDE.md debt registry indexes only what an agent needs before changing code: DEC-154
 
 ### Standing rule — not an item
 
