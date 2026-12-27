@@ -1,11 +1,17 @@
 ---
 title: "Profile Support Matrix"
-last_verified: "2026-06-05"
+last_verified: "2026-12-27"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Profile Support Matrix
+
+> **Re-verified 2026-12-27** against `AINDY/platform_layer/deployment_contract.py`,
+> `DEPLOYMENT_PROFILES.md` and `TECH_DEBT.md`. The support levels below still match the code and
+> the open debt. Two additions: a map from these rows to the code's profile ids, and a note on the
+> multi-instance row that FR-15 (P0) is still open. One drift is filed as PROFILE-STABILITY-DRIFT-1:
+> the code labels both distributed profiles `stable`, which is stronger than this doc's level.
 
 This document defines which deployment profiles `aindy-runtime` supports, what each profile is allowed to claim, and which capabilities are required, optional, degraded, or unsupported in each mode.
 
@@ -77,6 +83,26 @@ Use when:
 | Third-party plugin-host / marketplace-style runtime | `unsupported` | none beyond experimental investigation | stronger isolation would be required than current runtime posture supports | none should be claimed as supported today | none | hardened arbitrary third-party extension hosting |
 | Hostile multitenant compute substrate | `unsupported` | none beyond runtime-policy-level tenant handling | stronger isolation and trust boundaries than currently documented | none should be claimed as supported today | none | strong hostile-code multitenancy claims |
 
+### Which code profile each row is (*added 2026-12-27*)
+
+The rows above are support claims. The code selects a topology with `AINDY_DEPLOYMENT_PROFILE`
+(`deployment_contract.py`). Its four values, and the boot-mode axis, map onto the rows like this:
+
+| Row above | What selects it in code |
+|---|---|
+| Local single-instance, with or without Redis | `single-instance`, the API default when `EXECUTION_MODE` is `thread`. Redis and the event bus are optional. |
+| Multi-instance distributed | `distributed-api` (the default when `EXECUTION_MODE=distributed`) plus `distributed-worker` processes. Redis, the event bus, the queue backend and a worker are required, and startup rejects a mismatch. |
+| Runtime-only | Not a profile. `AINDY_BOOT_MODE=runtime-only` is a separate axis. The API profiles allow it; `distributed-worker` does not (`supports_runtime_only_boot: False`). |
+| Extension-heavy trusted-internal | Not a profile. It is any trusted-internal profile with extensions loaded. `distributed-*` profiles also require a production-safe plugin sandbox. |
+| Reduced-dependency dev/test | Not a profile. Test mode (`settings.is_testing`) and dev settings select it. |
+| Third-party plugin host; hostile multitenant | `hostile-third-party` exists and is labelled `experimental`. It requires a `strong_sandbox_vm` runner, and none exists (SANDBOX-LAUNCHER-1), so the profile cannot be satisfied. The rows stay `unsupported`. |
+
+The code's per-profile `stability` field, served in `deployment_contract.supported_profiles` on
+the health payloads, says `stable` for `single-instance`, `distributed-api` and
+`distributed-worker`. For the distributed pair that is stronger than this doc's
+`supported with constraints`, and nothing ties the two together (PROFILE-STABILITY-DRIFT-1).
+This doc is the support claim. Read the code field as "the profile mechanics are settled".
+
 ---
 
 ## Profile Details
@@ -144,6 +170,11 @@ Breakage here is a real runtime release issue.
 - Redis/event bus availability
 - worker presence where profile semantics require it
 - required syscalls and restore/rehydration correctness
+
+### Open Defect (*added 2026-12-27*)
+FR-15 (P0, `TECH_DEBT.md`): dispatch is serialised, and the distributed fix is opt-in. Its first
+evidence step was obtained on a dev-host topology only (DEC-072); a production stack is still
+outstanding. This is the main reason the profile stays `supported with constraints`.
 
 ### What Invalidates Full Support
 - event bus unavailable while still claiming distributed resume
