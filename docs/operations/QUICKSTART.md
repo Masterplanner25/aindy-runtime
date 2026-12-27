@@ -1,12 +1,22 @@
 ---
 title: "aindy-runtime Quickstart"
 api_version: "1.0"
-last_verified: "2026-09-27"
+last_verified: "2026-12-27"
 status: current
 owner: "platform-team"
 ---
 
 # aindy-runtime Quickstart
+
+> **Re-verified 2026-12-27** against `docker-compose.yml`, `AINDY/.env.example`,
+> `AINDY/config.py`, `routes/auth_router.py`, `services/auth_service.py`, `health_service.py`
+> and `runtime_only.py`. Four fixes, marked inline:
+> - Option A never said to set `DATABASE_URL`, which defaults to empty, so the api could not start.
+> - `/ready` answers `"ready"`, not `"ok"`.
+> - `--profile full` cannot start the worker from the stock compose file.
+> - `uvicorn AINDY.runtime_only:app` is not equivalent to `aindy-runtime serve`.
+>
+> The README's Quickstart had the first two errors and is fixed in the same PR.
 
 Get a local aindy-runtime server running against a real PostgreSQL database.
 
@@ -40,17 +50,32 @@ cd aindy-runtime
 
 cp AINDY/.env.example AINDY/.env
 # Edit AINDY/.env and set at minimum:
+#   DATABASE_URL    — postgresql://aindy:aindy@postgres:5432/aindy   (host is the compose service, not localhost)
 #   SECRET_KEY      — python3 -c "import secrets; print(secrets.token_hex(32))"
 #   OPENAI_API_KEY
 
 docker compose up -d
 docker compose logs -f api          # wait for startup to finish
 
-curl http://localhost:8000/ready    # → {"status": "ok", ...}
+curl http://localhost:8000/ready    # → {"status": "ready", ...}
 ```
 
-The api container runs `alembic upgrade head` before it starts serving. Add Redis and the
-distributed worker with `docker compose --profile full up -d`.
+*Corrected 2026-12-27:*
+- **`DATABASE_URL`:** this block listed only `SECRET_KEY` and `OPENAI_API_KEY`. `DATABASE_URL` is
+  empty in `.env.example` and in `settings`, and the compose `api` service takes it only from
+  `AINDY/.env`, so the api could not connect. The value above matches the compose `postgres`
+  service's defaults.
+- **`/ready`:** it answers `"ready"` (`"not_ready"` with HTTP 503 otherwise), never `"ok"`.
+
+The api container runs `alembic upgrade head` before it starts serving.
+
+~~Add Redis and the distributed worker with `docker compose --profile full up -d`.~~
+*Corrected 2026-12-27:* `--profile full` starts Redis and the worker, but **the worker cannot
+boot from the stock compose file.** It always runs the `distributed-worker` profile, which refuses
+the default `AINDY_PLUGIN_SANDBOX_RUNNER=auto` and needs a configured, digest-pinned, trusted
+plugin sandbox (`deployment_contract.py::validate_plugin_sandbox_profile_policy`). The header of
+`docker-compose.yml` records this, measured on 2026-09-08 (FR-15). To add only Redis to a
+single-instance server, run `docker compose --profile full up -d postgres redis api`.
 
 ---
 
@@ -122,14 +147,19 @@ explicit form a deploy should use. See the README's
 
 ```bash
 aindy-runtime serve
-# or equivalently:
-uvicorn AINDY.runtime_only:app --host 0.0.0.0 --port 8000
+# or, under uvicorn directly — set the boot mode yourself:
+AINDY_BOOT_MODE=runtime-only uvicorn AINDY.runtime_only:app --host 0.0.0.0 --port 8000
 ```
+
+*Corrected 2026-12-27:* this said the uvicorn line was equivalent. It is not:
+`AINDY.runtime_only:app` never sets `AINDY_BOOT_MODE`; only `aindy-runtime serve` does. Started
+from a directory that holds an app manifest (`aindy_plugins.json`), it boots the app profile
+(RUNTIME-ONLY-UVICORN-1).
 
 ### 6. Verify
 
 ```bash
-curl http://localhost:8000/ready                              # readiness → {"status": "ok", ...}
+curl http://localhost:8000/ready                              # readiness → {"status": "ready", ...}
 curl -s http://localhost:8000/health/deep | python -m json.tool   # per-dependency checks
 curl -s http://localhost:8000/api/version | python -m json.tool   # versions + compatibility
 ```

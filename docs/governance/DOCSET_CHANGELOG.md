@@ -1,6 +1,6 @@
 ---
 title: "Docset Changelog"
-last_verified: "2026-12-26"
+last_verified: "2026-12-27"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -23,7 +23,7 @@ It is intentionally short.
 
 ## 2026-12-26 — re-verification pass over `runtime/`, `operations/` and `governance/`
 
-A one-doc-per-PR pass, run 2026-12-25 to 2026-12-26 (PRs #1103 onward). Each doc was read
+A one-doc-per-PR pass, run 2026-12-25 to 2026-12-27 (PRs #1103 to #1182). Each doc was read
 against source, its `last_verified` was set to the day it was checked, and it got a dated
 "Re-verified" banner. Every correction is marked inline (*Corrected YYYY-MM-DD*) instead of
 silently rewritten. Findings that were defects rather than doc errors were filed in
@@ -31,7 +31,16 @@ silently rewritten. Findings that were defects rather than doc errors were filed
 
 - **`docs/runtime/`:** complete. `SANDBOX_ESCAPE_AUDIT.md` is deliberately excluded; it is
   appended at every release, so its own date is not a staleness signal.
-- **`docs/governance/` and `docs/operations/`:** in progress, governance first.
+- **`docs/governance/` and `docs/operations/`:** complete (*updated 2026-12-27*), governance
+  first. `COMPARATIVE_RESEARCH_INDEX.md` was skipped by the owner's choice: it records the
+  comparative audits of other systems, not governance.
+- **The operations docs had drifted most from the code** (2026-12-27). Status tables lagged
+  their enums (`CONDITION_CODES.md`: flows end `success`, not `completed`), and
+  `DEGRADED_MODE_MATRIX.md` promised readiness checks that do not exist
+  (DEGRADED-MATRIX-UNMET-1). The quickstart's Option A could not start the api as written: it
+  never said to set `DATABASE_URL`, and the README's Quickstart had the same gap.
+- **CLAUDE.md registry scope** (DEC-154, 2026-12-27): findings from this pass went into
+  `TECH_DEBT.md`. A CLAUDE.md registry line is kept only for a P0–P2, or for a P3 that is a trap.
 - **The most-repeated error this time:** describing what a mechanism was *meant* to do rather
   than what it does. Examples: "every handler emits the contract" (ERROR-SHAPE-DRIFT-1), "guest
   memory writes are deferred" (NODUS-MEMORY-IMMEDIATE-1), and "`uvicorn
