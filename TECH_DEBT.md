@@ -3148,7 +3148,8 @@ deliberate work that begins only when the first multi-tenant customer is ready.
   a `distribution_context` field (`local-install` | `cloud-hosted`) on the deployment contract
   payload, injected by the control plane at registration; optionally on `/health`.
 - **CLOUD-2** — `hostile-third-party`'s role as *the* cloud-marketplace / untrusted-tenant-plugin
-  profile is implicit. Direction: one sentence in `DEPLOYMENT_PROFILES.md`.
+  profile is implicit. Direction: one sentence in `DEPLOYMENT_PROFILES.md`. *Done 2026-12-27:* the
+  profile's row in `DEPLOYMENT_PROFILES.md` now says so, and that it cannot be satisfied yet.
 - **CLOUD-3** — no runtime node registration. The deployment contract payload is the right
   content; the missing piece is a push (`POST /platform/control-plane/register` at startup) or a
   control-plane pull.
@@ -18541,4 +18542,32 @@ not start on `macos-14`, record that, and either try another runner or backend, 
 claim to "detected, uncertified" in `MACOS_CONTAINER_POLICY.md` and here. On a green run, append
 an audit entry and close this. Consider also running it when `tests/sandbox/` or
 `sandbox_runner.py` changes, so it cannot rot unseen again.
+
+---
+
+## HOSTILE-PROFILE-REQUIRES-1 — `hostile-third-party` declares Redis and a worker as required, but the checks that enforce them test for `distributed-api` only 🟡 P3 (found 2026-12-27, verifying `DEPLOYMENT_PROFILES.md`)
+
+**Status: OPEN.**
+
+The `hostile-third-party` contract in `deployment_contract.py::_deployment_profile_contracts()`
+lists `redis`, `event_bus`, `queue_backend` and `worker_process` as required. Three consumers of
+"is this required?" all go through `redis_required()`, which returns
+`profile_name == DEPLOYMENT_PROFILE_DISTRIBUTED_API`:
+
+- **Startup:** `startup.py`'s worker-presence check (`DISTRIBUTED_WORKER_UNAVAILABLE`, which
+  blocks production startup) is gated on `event_bus_required()`. It does not run.
+- **Readiness:** `health_service.py` marks the Redis checks `critical=redis_required()`, so Redis
+  is not critical on `/ready`.
+- **Payload:** the deployment contract's `requires` block reports `redis`, `worker`, `event_bus`
+  and `queue_backend` as `false`.
+
+`validate_api_deployment_profile()` does treat the two profiles alike, so Redis must still be
+configured to boot. What is skipped is the live checks, not the configuration check.
+
+**Impact:** none today. The profile cannot be satisfied at all: no `strong_sandbox_vm` launcher
+exists (SANDBOX-LAUNCHER-1). It becomes real the day the launcher does.
+
+**Fix:** have `redis_required()` test membership in both distributed API profiles, or better,
+read the active profile's `required_dependencies` so the contract and its enforcement cannot
+diverge. Add a unit test per profile that compares `requires` with `required_dependencies`.
 

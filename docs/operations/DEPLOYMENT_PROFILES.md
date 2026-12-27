@@ -1,11 +1,18 @@
 ---
 title: Deployment Profiles
-last_verified: "2026-06-24"
+last_verified: "2026-12-27"
 api_version: "1.0"
 status: current
 owner: "platform-team"
 ---
 # Deployment Profiles
+
+> **Re-verified 2026-12-27** against `AINDY/platform_layer/deployment_contract.py`,
+> `leadership.py` and `startup.py`. The three profiles below are described correctly: their
+> enforcement examples, worker-presence rule, lease defaults (20 s heartbeat, 60 s TTL,
+> `background_task_leases`) and runtime-state keys all match the code. *Added:* the fourth
+> profile the code accepts, `hostile-third-party`, which this doc never listed. Filed
+> HOSTILE-PROFILE-REQUIRES-1: some of that profile's checks do not run.
 
 
 This document defines the runtime-owned deployment topology contract.
@@ -37,6 +44,7 @@ If `AINDY_DEPLOYMENT_PROFILE` is unset:
 | `single-instance` | API | `thread` | PostgreSQL, runtime schema | Redis is optional. No separate worker is required. WAIT/RESUME is local-only when Redis is absent. |
 | `distributed-api` | API | `distributed` | PostgreSQL, runtime schema, Redis, event bus, durable queue backend, at least one worker process | This is the multi-instance API contract. `AINDY_EVENT_BUS_ENABLED=false` and `AINDY_CACHE_BACKEND=memory` are rejected. |
 | `distributed-worker` | Worker | `distributed` | PostgreSQL, runtime schema, Redis, durable queue backend | The worker process consumes queued work and can participate in lease-based background leadership. |
+| `hostile-third-party` *(added 2026-12-27)* | API | `distributed` | Everything `distributed-api` needs, plus a `strong_sandbox_vm` runner, a pinned sandbox runtime identity and verified sandbox attestation | `experimental`. Meant to be the profile for cloud-marketplace and untrusted-tenant-plugin execution (CLOUD-2). **It cannot be satisfied today:** no `aindy-sandbox-vm` launcher exists (SANDBOX-LAUNCHER-1), and the strong tier is Linux-only. |
 
 Support interpretation:
 
@@ -55,11 +63,19 @@ Examples:
 - `distributed-api` with `AINDY_EVENT_BUS_ENABLED=false` -> rejected
 - `distributed-api` with `AINDY_CACHE_BACKEND=memory` -> rejected
 - `distributed-worker` with `EXECUTION_MODE=thread` -> rejected
+- `hostile-third-party` gets the same four `distributed-api` checks, plus the plugin-sandbox
+  policy check *(added 2026-12-27)*.
 
 For the distributed API profile, worker presence is a required dependency:
 
 - development may surface an explicit unsafe degraded condition when no worker heartbeat is visible yet
 - production startup fails rather than presenting a healthy distributed API with no workers
+
+*Note 2026-12-27:* this worker check, and Redis counting as critical on `/ready`, apply only to
+`distributed-api`. Both key off `redis_required()`, which tests for that profile alone, so
+`hostile-third-party` gets neither, although its contract lists Redis and a worker as required
+(HOSTILE-PROFILE-REQUIRES-1). The same function feeds the `requires` block of the deployment
+contract payload, which therefore reports `redis: false` and `worker: false` under it.
 
 This should be read together with:
 
@@ -74,6 +90,7 @@ Background scheduler semantics differ by profile:
 - `single-instance`: `in-process`
 - `distributed-api`: `lease-elected`
 - `distributed-worker`: `lease-elected`
+- `hostile-third-party`: `lease-elected` *(added 2026-12-27)*
 
 Lease-elected means exactly one participating runtime process becomes leader at a
 time through the runtime lease table. Follower processes remain API- or queue-only.
@@ -106,6 +123,7 @@ deployment contract payload and readiness checks.
 
 - `single-instance`
 - `distributed-api`
+- `hostile-third-party` (*added 2026-12-27*; `supports_runtime_only_boot: True` in the contract)
 
 It must not be confused with `distributed-worker`, which is a worker process role
 rather than an HTTP surface selection.
