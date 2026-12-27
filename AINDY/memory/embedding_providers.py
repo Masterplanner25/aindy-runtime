@@ -106,6 +106,11 @@ class OpenAIEmbeddingProvider:
         from AINDY.platform_layer.openai_client import create_embedding
 
         client = self._get_client()
+        from AINDY.platform_layer.llm_client import LLMProviderNotConfiguredError, client_is_configured
+
+        if not client_is_configured(client):
+            # DEC-155: no key, no request, and no external-call events for a call never made.
+            raise LLMProviderNotConfiguredError("openai has no API key configured; the embedding was not requested")
         response = perform_external_call(
             service_name="openai",
             endpoint="embeddings.create",

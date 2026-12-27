@@ -178,7 +178,7 @@ def process_embedding_job(payload: dict[str, Any], db):
         db.add(memory_node)
         db.commit()
         db.refresh(memory_node)
-        from AINDY.platform_layer.llm_client import is_circuit_refusal
+        from AINDY.platform_layer.llm_client import is_circuit_refusal, is_provider_unconfigured
 
         return {
             "memory_id": str(memory_node.id),
@@ -187,6 +187,8 @@ def process_embedding_job(payload: dict[str, Any], db):
             "error": str(exc),
             # FR-72 (DEC-151): the provider's breaker refused the call; the sweep stops on it.
             "circuit_open": is_circuit_refusal(exc),
+            # DEC-155: no API key configured; nothing was sent, and the sweep stops on it.
+            "provider_unconfigured": is_provider_unconfigured(exc),
         }
 
 
@@ -227,6 +229,10 @@ def process_pending_embeddings(*, limit: int = EMBEDDING_SWEEP_LIMIT, db: Sessio
                 # would be refused too. Stop; the next run (one minute) tries the oldest node again,
                 # and that call is the breaker's probe once its recovery window has passed.
                 stopped = "circuit_open"
+                break
+            if result.get("provider_unconfigured"):
+                # DEC-155: no API key, so every later node would be refused the same way. Stop.
+                stopped = "provider_unconfigured"
                 break
         # FR-56 — a node the sweep just embedded may still have an embedding job row that
         # never ran; close it, or it holds an admission slot forever. Never fatal to the sweep.

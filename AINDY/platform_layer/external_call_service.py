@@ -140,9 +140,11 @@ def perform_external_call(
         return result
     except Exception as exc:
         latency_ms = round((time.perf_counter() - started_at) * 1000, 2)
-        from AINDY.platform_layer.llm_client import is_circuit_refusal
+        from AINDY.platform_layer.llm_client import is_circuit_refusal, is_provider_unconfigured
 
-        if is_circuit_refusal(exc):
+        # DEC-155: a provider with no API key is refused before any request, so it is recorded
+        # the same way as a breaker refusal: operational, never an audit failure.
+        if is_circuit_refusal(exc) or is_provider_unconfigured(exc):
             # FR-72 (DEC-151): the breaker refused the call; nothing left the process. It used to
             # write `external.call.failed` + `error.external_call`, both audit (kept forever), so an
             # outage's length became permanent rows (~3,000 an hour on the app's server).

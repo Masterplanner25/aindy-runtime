@@ -103,6 +103,7 @@ class DeepSeekLLMClient(LLMClient):
         from AINDY.config import settings
 
         self._api_key = api_key if api_key is not None else settings.DEEPSEEK_API_KEY
+        self._client_injected = client is not None
         self._default_model = default_model
         self._chat_timeout = chat_timeout
         # base_url is load-bearing: DeepSeek is OpenAI-API-compatible but on its own
@@ -120,6 +121,7 @@ class DeepSeekLLMClient(LLMClient):
         timeout: float | None = None,
         **kwargs: Any,
     ) -> Any:
+        self._require_configured()
         try:
             # OTEL-GENAI-SEMCONV-1 — the span `chat {model}` brackets the call and `op.record`
             # IS the meter (COST-GOVERNOR-1 phase 0): a client cannot meter without tracing.
@@ -154,6 +156,19 @@ class DeepSeekLLMClient(LLMClient):
 
     def is_available(self) -> bool:
         return bool(str(self._api_key or "").strip())
+
+    def is_configured(self) -> bool:
+        """DEC-155: credentials to call the provider, or an injected client (tests, FR-59)."""
+        # A client built without __init__ (tests set `_client` directly) counts as injected.
+        return getattr(self, "_client_injected", True) or self.is_available()
+
+    def _require_configured(self) -> None:
+        if not self.is_configured():
+            from AINDY.platform_layer.llm_client import LLMProviderNotConfiguredError
+
+            raise LLMProviderNotConfiguredError(
+                "deepseek has no API key configured; the call was not made"
+            )
 
 
 def _legacy_raise(exc: BaseException) -> None:
