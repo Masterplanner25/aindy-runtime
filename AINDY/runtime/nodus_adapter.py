@@ -929,7 +929,6 @@ def _dur_effect_scope(context: dict, state: dict) -> str:
     return f"{node}:{seg}" if seg else node
 
 
-@register_node("nodus.execute")
 def _effect_count(nodus_result: object, total_attr: str, list_attr: str) -> int:
     """NODUS-RESULT-COUNTERS-1: the run's total, or the list length when no integer total exists
     (an older result shape, or a test double that answers None for unknown attributes)."""
@@ -939,6 +938,7 @@ def _effect_count(nodus_result: object, total_attr: str, list_attr: str) -> int:
     return len(getattr(nodus_result, list_attr, None) or [])
 
 
+@register_node("nodus.execute")
 def nodus_execute_node(state: dict, context: dict) -> dict:
     """
     Execute a Nodus script or file as a flow node.

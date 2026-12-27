@@ -152,3 +152,13 @@ def test_control_a_reply_without_syscall_effects_counts_the_lists_as_before(monk
         result = adapter.NodusRuntimeAdapter(MagicMock()).run_script("let x = 1", ctx)
 
     assert (result.memory_writes_count, result.events_emitted_count) == (0, 1)
+
+
+def test_the_nodus_execute_node_is_still_the_registered_node():
+    """A helper inserted under the `@register_node("nodus.execute")` decorator once replaced the
+    node in the registry: every flow's Nodus step then called the helper. Unit tests that call
+    `nodus_execute_node` directly cannot see that; the flow engine resolves the node by name."""
+    from AINDY.runtime.flow_engine import NODE_REGISTRY
+    from AINDY.runtime.nodus_adapter import nodus_execute_node
+
+    assert NODE_REGISTRY["nodus.execute"] is nodus_execute_node
