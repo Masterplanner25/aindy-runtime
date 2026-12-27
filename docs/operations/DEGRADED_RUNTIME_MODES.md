@@ -60,7 +60,7 @@ Reading rule:
 | FlowRun rehydration | `flow_run_rehydration_failed` | `unsafe_degraded` | Start, but `/ready` fails and operators see stranded-wait risk | Startup fails |
 | Event drain after rehydration | `event_bus_rehydration_drain_failed` | `unsafe_degraded` | Start, but `/ready` fails and operators see lost-resume risk | Startup fails |
 | AgentRun rehydration *(added 2026-12-27)* | `agent_run_rehydration_failed` | `unsafe_degraded` | Start, but `/ready` fails; parked (`waiting`) agent runs may not resume | Startup fails |
-| Distributed worker presence *(added 2026-12-27)* | `distributed_worker_unavailable` | `unsafe_degraded` | Start; `/ready` fails until a worker heartbeat is visible | Startup fails ("start a worker process before bringing the API into service"). Checked only for `distributed-api` (see HOSTILE-PROFILE-REQUIRES-1) |
+| Distributed worker presence *(added 2026-12-27)* | `distributed_worker_unavailable` | `unsafe_degraded` | Start; `/ready` fails until a worker heartbeat is visible | Startup fails ("start a worker process before bringing the API into service"). Checked only for `distributed-api` (see HOSTILE-PROFILE-REQUIRES-1; *from the release after 2.47.0 also for `hostile-third-party`, #1196*) |
 | External Python override *(added 2026-12-27)* | `external_python_override_enabled` | `safe_degraded` | Start; `AINDY_TRUST_EXTERNAL_PYTHON_EXTENSIONS` is recorded, but third-party Python still does not run in-process | Same; the override no longer widens execution |
 
 ## Important Limit

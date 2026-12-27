@@ -76,6 +76,10 @@ For the distributed API profile, worker presence is a required dependency:
 `hostile-third-party` gets neither, although its contract lists Redis and a worker as required
 (HOSTILE-PROFILE-REQUIRES-1). The same function feeds the `requires` block of the deployment
 contract payload, which therefore reports `redis: false` and `worker: false` under it.
+*Fixed on `main` 2026-12-27 (#1196):* the four `*_required()` functions now read the active
+profile's `required_dependencies`. So `hostile-third-party` gets the worker-presence check, makes
+Redis critical on `/ready`, and reports all four as required, while `single-instance` and
+`distributed-api` are unchanged. This ships in the release after 2.47.0.
 
 This should be read together with:
 

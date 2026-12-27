@@ -18564,7 +18564,16 @@ an audit entry and close this. Consider also running it when `tests/sandbox/` or
 
 ## HOSTILE-PROFILE-REQUIRES-1 — `hostile-third-party` declares Redis and a worker as required, but the checks that enforce them test for `distributed-api` only 🟡 P3 (found 2026-12-27, verifying `DEPLOYMENT_PROFILES.md`)
 
-**Status: OPEN.**
+**Status: CLOSED (2026-12-27, #1196).** `redis_required()`, `worker_required()`,
+`event_bus_required()` and `queue_backend_required()` now read the active API profile's own
+`required_dependencies` through `_active_api_profile_dependencies()`. The fallback when the
+profile can't resolve is unchanged (`settings.requires_redis`), and so is the test-mode guard on
+`worker_required()`. `single-instance` and `distributed-api` answer exactly as before; the guards
+are in the test. `tests/unit/test_profile_requirements.py` checks every API profile against its
+contract. On the old code exactly the three hostile-profile checks fail and both controls pass.
+What remains: nothing. Unreleased until the next release.
+
+*The original finding follows.*
 
 The `hostile-third-party` contract in `deployment_contract.py::_deployment_profile_contracts()`
 lists `redis`, `event_bus`, `queue_backend` and `worker_process` as required. Three consumers of
