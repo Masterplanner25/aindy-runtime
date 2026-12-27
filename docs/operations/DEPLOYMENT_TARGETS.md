@@ -1,11 +1,20 @@
 ---
 title: "Cloud Deployment Targets"
 api_version: "1.0"
-last_verified: "2026-06-07"
+last_verified: "2026-12-27"
 status: current
 owner: "platform-team"
 ---
 # Cloud Deployment Targets
+
+> **Re-verified 2026-12-27** against the `Dockerfile`, both compose files, `AINDY/config.py`,
+> `rate_limiter.py`, `deployment_contract.py` and `TECH_DEBT.md`. Most of it holds. Three fixes,
+> marked inline:
+> - Migrations do **not** come with the image: only the compose `command` runs them.
+> - The production overlay selects the distributed profile, so it needs Redis and a worker.
+> - The `AINDY_REDIS_URL` fallback in the 2026-08-13 note was removed on 2026-08-14.
+>
+> Stage 1 and Stage 2 are both still unbuilt (DEPLOY-TARGET-1/2, deferred).
 
 ## Purpose
 
@@ -28,7 +37,7 @@ The following pieces make cloud deployment viable today without code changes:
 | `nginx/nginx.tls.conf` + `docker-compose.prod.yml` | TLS termination + internal port sealing. Production-ready reverse proxy config already ships. |
 | `deployment_contract_summary()` | Rich version/capability/posture payload — the right content for a cloud control-plane registration handshake. |
 | `tenant_id` on `execution_units` | Billing identity anchor is seeded (currently `== str(user_id)` by convention). |
-| `hostile-third-party` deployment profile | Already named as the strictest sandbox tier — the expected profile for cloud-marketplace and untrusted-tenant-plugin execution. |
+| `hostile-third-party` deployment profile | Already named as the strictest sandbox tier — the expected profile for cloud-marketplace and untrusted-tenant-plugin execution. *Note 2026-12-27:* it is `experimental` and cannot be satisfied today: it requires a `strong_sandbox_vm` launcher that does not exist (SANDBOX-LAUNCHER-1). |
 | `AINDY_BOOTSTRAP_ADMIN_EMAIL` + `aindy-runtime auth promote-admin` | Operator admin bootstrap flow is solved. No code change needed for a hosted single-operator deployment. |
 | `quota_group` on `execution_units` | Policy tier hook seeded (e.g., `"free"`, `"pro"`, `"enterprise"`). Enforcement path not yet built. |
 
@@ -58,6 +67,12 @@ The following pieces make cloud deployment viable today without code changes:
    - **Digital Ocean App Platform** — YAML spec. Managed Postgres, App Platform
      handles TLS, no nginx needed.
 
+   *Note 2026-12-27:* `docker-compose.prod.yml` sets `EXECUTION_MODE: distributed`. A manifest
+   translated from it is the `distributed-api` profile, which requires Redis, the event bus and a
+   separate worker process, and startup rejects it without them. That is also the topology FR-15
+   (P0) is open against. A single operator who wants the smaller footprint should translate the
+   base `docker-compose.yml` in `thread` mode (`single-instance`) instead.
+
 2. **Managed Postgres + pgvector** — the only non-trivial infrastructure dependency.
    Most platforms have this as a first-class add-on. Supabase has pgvector natively
    and can serve as the database layer for any of the above platforms.
@@ -71,6 +86,11 @@ The following pieces make cloud deployment viable today without code changes:
    REDIS_URL=redis://...   # or omit for single-instance (Redis optional)
    ```
 
+   *Note 2026-12-27:* `REDIS_URL` is optional only in `thread` mode (`single-instance`); the
+   distributed profile requires it. `OPENAI_API_KEY` is not needed to boot (it defaults to empty,
+   and only placeholder values are rejected). It is needed for the LLM-backed features. Outside
+   test and development, `SECRET_KEY` must be at least 32 characters; `token_hex(32)` gives 64.
+
    > **Corrected 2026-08-13.** This block said `AINDY_REDIS_URL`. That alias was removed on
    > 2026-06-06 (`EVENTBUS-REDIS-URL-CONSOLIDATION-1`) and the event bus, cache and
    > `ResourceManager` all read **`REDIS_URL`** only. The failure mode is quiet and *partial*:
@@ -78,10 +98,21 @@ The following pieces make cloud deployment viable today without code changes:
    > operator who sets only `AINDY_REDIS_URL` gets a working rate limiter while the event bus
    > and per-tenant concurrency counters silently fall back to `redis://localhost:6379/0` — a
    > half-distributed deployment that looks configured.
+   >
+   > *Update 2026-12-27:* that last fallback was removed on 2026-08-14 (`rate_limiter.py` now
+   > reads `REDIS_URL` only). Nothing in the tree reads `AINDY_REDIS_URL` any more; setting only
+   > the old name leaves every component on its non-Redis default.
 
 4. **Alembic on startup** — `docker-compose.yml` already runs `alembic upgrade head`
-   before the server starts. All cloud platforms that run Dockerfiles inherit this.
-   No separate migration step needed for a greenfield deployment.
+   before the server starts. ~~All cloud platforms that run Dockerfiles inherit this.
+   No separate migration step needed for a greenfield deployment.~~
+
+   *Corrected 2026-12-27:* they do not inherit it. The migration is chained in the compose
+   service's `command` (`alembic upgrade head && aindy-runtime serve`). The `Dockerfile` `CMD` is
+   `aindy-runtime serve` alone, deliberately, so the image stays usable where migrations are
+   managed externally. The image does ship `alembic.ini` and `alembic/`. A platform manifest must
+   therefore set the same start command, or run `alembic upgrade head` as a release/pre-deploy
+   step.
 
 **Estimated effort:** Weeks, not months. The majority is configuration and testing
 against a cloud Postgres, not code changes. Tracked as `DEPLOY-TARGET-1`.

@@ -3110,7 +3110,10 @@ Candidate platforms (in order of fit):
 - **Digital Ocean App Platform** — YAML spec; managed Postgres; no nginx needed (TLS built-in)
 
 Required env vars at deploy time: `DATABASE_URL`, `SECRET_KEY`, `OPENAI_API_KEY`,
-`AINDY_BOOTSTRAP_ADMIN_EMAIL`, optionally `AINDY_REDIS_URL`.
+`AINDY_BOOTSTRAP_ADMIN_EMAIL`, optionally `REDIS_URL` (*corrected 2026-12-27:* this said
+`AINDY_REDIS_URL`, an alias nothing reads since 2026-08-14). The `docker-compose.prod.yml` overlay
+is distributed mode, which requires Redis and a worker, and the image's `CMD` does not migrate
+(see `DEPLOYMENT_TARGETS.md`).
 
 Source: `docs/operations/DEPLOYMENT_TARGETS.md`.
 
