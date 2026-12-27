@@ -21,9 +21,9 @@ It is intentionally short.
 
 ---
 
-## 2026-12-26 — re-verification pass over `runtime/`, `operations/` and `governance/`
+## 2026-12-26 — re-verification pass over `runtime/`, `operations/`, `governance/` and `tutorials/`
 
-A one-doc-per-PR pass, run 2026-12-25 to 2026-12-27 (PRs #1103 to #1182). Each doc was read
+A one-doc-per-PR pass, run 2026-12-25 to 2026-12-27 (PRs #1103 to #1186). Each doc was read
 against source, its `last_verified` was set to the day it was checked, and it got a dated
 "Re-verified" banner. Every correction is marked inline (*Corrected YYYY-MM-DD*) instead of
 silently rewritten. Findings that were defects rather than doc errors were filed in
@@ -39,6 +39,13 @@ silently rewritten. Findings that were defects rather than doc errors were filed
   `DEGRADED_MODE_MATRIX.md` promised readiness checks that do not exist
   (DEGRADED-MATRIX-UNMET-1). The quickstart's Option A could not start the api as written: it
   never said to set `DATABASE_URL`, and the README's Quickstart had the same gap.
+- **`docs/tutorials/`:** complete (2026-12-27). Each tutorial was verified by **running it** against
+  a local server built from `main`, not by reading. Running them found what reading had missed: a
+  login password that did not match QUICKSTART's, a Step 7 that crashed, two execution-record
+  counters that ignore `sys()` (NODUS-RESULT-COUNTERS-1), and a schedule listing that never reports
+  `next_run_at` (SCHEDULE-NEXT-RUN-1).
+- **Out of scope by the owner's decision (2026-12-27):** `docs/design/`, `docs/upgrades/`,
+  `docs/handoffs/` and `docs/archive/` are historical records and are not verified or updated.
 - **CLAUDE.md registry scope** (DEC-154, 2026-12-27): findings from this pass went into
   `TECH_DEBT.md`. A CLAUDE.md registry line is kept only for a P0–P2, or for a P3 that is a trap.
 - **The most-repeated error this time:** describing what a mechanism was *meant* to do rather

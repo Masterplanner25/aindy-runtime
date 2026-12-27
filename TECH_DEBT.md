@@ -18625,3 +18625,47 @@ are invisible to an orchestrator that only polls `/ready`.
   down in `distributed-api`) or rewrite the row to say the fallback is per-process and is reported
   only on `/health/deep`.
 
+---
+
+## NODUS-RESULT-COUNTERS-1 — `memory_writes_count` and `events_emitted` on a Nodus run ignore every `sys()` call 🟡 P3 (found 2026-12-27, running `docs/tutorials/03-scheduled-execution.md`)
+
+**Status: OPEN.**
+
+`POST /platform/nodus/run`'s execution record (and the scheduled-job outcome in
+`nodus_schedule_service.py`, which copies them) reports `memory_writes_count` and `events_emitted`.
+Tutorial 3's script writes a memory node and emits an event through `sys(...)`, and both counters
+read **0**. The writes and the event happened: they were read back on the same server.
+
+The counters come from `nodus_worker.py`: `memory_writes` is the deferral bridge's list (only the
+guest's `remember()` host function appends to it), and `emitted_events` is
+`_runtime_emitted_events()`, which reads the Nodus VM's own event bus. A `sys()` call goes through
+`SyscallDispatcher` and touches neither list. `sys()` is the documented way out of the guest
+(`NODUS_DEVELOPER_GUIDE.md` §1.1), so the counters miss the main path.
+
+**Impact:** low. Nothing gates on them. They mislead anyone who uses them to confirm a run did its
+work, which Tutorial 3 recommended until 2026-12-27.
+
+**Fix:** count dispatched `sys.v1.memory.write` / `sys.v1.event.emit` calls into the same totals,
+or rename the fields (`remember_writes`, `vm_events`) and document what they count. Add a test that
+runs a script doing one `sys()` write and one emit and asserts both counters.
+
+---
+
+## SCHEDULE-NEXT-RUN-1 — the scheduled-job listing reports `next_run_at: None` for every job 🟡 P3 (found 2026-12-27, running `docs/tutorials/03-scheduled-execution.md`)
+
+**Status: OPEN.**
+
+`nodus_schedule_service.py`: the create path returns
+`_serialize_job(job_row, next_run_at=_next_run(_trigger))`, which is computed from the cron. The list
+path returns `[_serialize_job(r) for r in rows]`, with no `next_run_at`, so `GET
+/platform/nodus/schedule` shows `None` for every job, including one that fires every minute. The
+model has no `next_run_at` column, so nothing stores it either. Observed live: create answered
+`2026-12-28T09:00:00+00:00`, and the listing answered `None` for the same job.
+
+**Impact:** low. Scheduling works (`last_run_at` / `last_run_status` update), but an operator or
+UI reading the listing cannot tell when a job will next run, and `None` reads like "not scheduled".
+
+**Fix:** compute it in the list path too: build the `CronTrigger` from `cron_expression` per row
+and call `_next_run`, or read the live APScheduler job's `next_run_time`. Add a test that the
+listing's `next_run_at` is non-null for an active job.
+
