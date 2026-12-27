@@ -272,7 +272,6 @@ A soak assertion must not be stricter than the contract.
 - **PROFILE-STABILITY-DRIFT-1** — P3: `deployment_contract.py` labels `distributed-api`/`-worker` `stable` on the health payloads; `PROFILE_SUPPORT_MATRIX.md` says `supported with constraints` (FR-15 open). Nothing ties them.
 - **MACOS-SANDBOX-CERT-1** — P3: `macos-sandbox.yml` has never run and installs only pytest (collection fails on `fastapi`); macOS is container-grade by detection, never certified.
 - **HOSTILE-PROFILE-REQUIRES-1** — P3: `redis_required()` tests `distributed-api` only, so `hostile-third-party` skips the worker-presence and Redis-critical checks its contract declares. Inert until SANDBOX-LAUNCHER-1.
-- **SYSCALL-STATUS-ENUM-1** — P3: the envelope can say `partial`/`unknown` (`syscall_outcome.ENVELOPE_STATUSES`); `SyscallResponseStatus` names only `success`/`error`.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
