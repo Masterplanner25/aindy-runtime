@@ -1,6 +1,6 @@
 ---
 title: "Operator Runbook"
-last_verified: "2026-06-05"
+last_verified: "2026-12-26"
 api_version: "1.0"
 status: current
 owner: "platform-team"
@@ -12,6 +12,19 @@ This document is a high-level operator runbook for `aindy-runtime`.
 Its purpose is to turn the runtime’s boundary, readiness, degraded-mode, dependency, and release docs into actionable operator guidance.
 
 This is not a full incident manual. It is a practical operating guide.
+
+> **Re-verified 2026-12-26** against `routes/health_router.py`, `docker-compose.yml`,
+> `docker-compose.prod.yml` and `nginx/`. Every surface it names still exists. The corrections,
+> marked inline:
+> - **`/ready` causes:** the not-ready causes now match what `/ready` checks. "Required
+>   syscalls missing" is a `/health/deep` check, not a readiness one.
+> - **Compose:** the `social` (mongo) profile was missing.
+> - **Production overlay:** `docker-compose.prod.yml` also forces `EXECUTION_MODE=distributed`,
+>   and it does not seal the monitoring ports.
+> - **Certificates:** they can go in `nginx/certs/`, which compose already mounts.
+>
+> For severity and where to record an incident, see
+> [`INCIDENT_CLASSIFICATION.md`](./INCIDENT_CLASSIFICATION.md).
 
 ---
 
@@ -107,12 +120,22 @@ Meaning:
 - the process is up
 - runtime cannot safely accept the class of work implied by readiness
 
-Common causes:
-- restore pending
-- schema not ready
-- required syscalls missing
-- distributed dependency missing for distributed profile
-- rehydration or scheduler issues
+Common causes (*corrected 2026-12-26*, from `health_router.py::_readiness_response` and
+`health_service.get_readiness_report`):
+- `reason: restore_pending`: the platform registry restore has not run yet (503 `not_ready`)
+- `reason: registry_restore_incomplete`: the restore ran and something failed (503 `degraded`,
+  with `detail`)
+- startup not complete (`startup_complete` is published only after every startup phase)
+- PostgreSQL unreachable, or critical runtime schema not ready
+- Redis / event bus down when the deployment profile requires it
+- scheduler not running (checked on the leader only)
+- worker missing when the profile requires one
+- plugin host failures, and the `plugin_sandbox_attestation` failure (`hostile-third-party`
+  profile only)
+- any `unsafe_degraded` or `startup_fatal` runtime condition
+
+"Required syscalls missing" is not a readiness check. `/health/deep` reports it, comparing the
+registry against `SYSCALL_REGISTRY_MIN_COUNT` (24).
 
 Operator response:
 - do not treat this as a harmless warmup unless the reason is known and expected
@@ -144,9 +167,11 @@ Operator response:
 
 ### Symptom: `/ready` returns not ready
 Check:
+- the `reason` in the response body first (`restore_pending`, `registry_restore_incomplete`, or
+  the readiness report's failed checks)
 - restore state
-- runtime-owned schema readiness
-- required syscalls after bootstrap
+- runtime-owned schema readiness (`aindy-runtime bootstrap-schema` reports the state)
+- required syscalls after bootstrap (`/health/deep`)
 - scheduler and rehydration path
 - distributed dependency state if in distributed mode
 
@@ -355,6 +380,12 @@ shapes. Profile combinations are cumulative.
 | `+ --profile full` | + redis, worker | Distributed / production-shaped |
 | `+ --profile monitoring` | + prometheus, grafana | Metrics visibility |
 | `+ --profile proxy` | + nginx (ports 80/443) | Remote VM / domain deployment |
+| `+ --profile social` | + mongo | Only for app social-layer features (*added 2026-12-26*) |
+
+*Note 2026-12-26:* `api` and `worker` are built from the repo `Dockerfile`, which installs the
+**pinned released wheel** from PyPI, not the working tree. So compose runs the last release
+regardless of local edits. The local image tag `aindy-runtime:1.0.0` in `docker-compose.yml` is a
+leftover label and does not reflect the version inside; check `/api/version`.
 
 ### nginx reverse proxy (`proxy` profile)
 
@@ -377,9 +408,13 @@ NGINX_CONF=nginx.tls.conf docker compose --profile proxy up -d
 
 ### Sealing internal ports for production
 
-`docker-compose.prod.yml` removes all host-port bindings from every service
-(postgres, redis, mongo, api, worker) so nothing is reachable from outside the
-host except nginx on ports 80 and 443:
+`docker-compose.prod.yml` removes the host-port bindings from postgres, redis, mongo, api and
+worker, so only nginx on ports 80 and 443 is reachable from outside the host. *Corrected
+2026-12-26:*
+- the overlay also sets `EXECUTION_MODE=distributed` on `api`, so use it with `--profile full`
+  (Redis and worker);
+- it does **not** reset `prometheus` (9090) or `grafana` (3000). Adding `--profile monitoring`
+  in production re-exposes those ports unless you firewall them or add your own override.
 
 ```bash
 NGINX_CONF=nginx.tls.conf \
@@ -391,7 +426,9 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 
 - `ALLOWED_ORIGINS=https://yourdomain.com` — update from the localhost default
 - `server_name yourdomain.com` — set in `nginx/nginx.tls.conf`
-- Cert mount — add to `docker-compose.override.yml` (see `nginx/nginx.tls.conf` header)
+- Cert mount: compose already mounts `./nginx/certs` at `/etc/nginx/certs` (read-only).
+  Either place `fullchain.pem` and `privkey.pem` there, or mount the Let's Encrypt live paths
+  through `docker-compose.override.yml` (see the `nginx/nginx.tls.conf` header).
 
 ### Cert renewal
 
@@ -408,6 +445,7 @@ This runbook should align with:
 
 - `DEGRADED_MODE_MATRIX.md`
 - `DEPENDENCY_CRITICALITY_MATRIX.md`
+- `INCIDENT_CLASSIFICATION.md`
 - `PROFILE_SUPPORT_MATRIX.md`
 - `SECURITY_POSTURE.md`
 - `RELEASE_GATES.md`
@@ -417,6 +455,7 @@ These docs answer different questions:
 
 - `DEGRADED_MODE_MATRIX.md`: what remains safe under partial failure
 - `DEPENDENCY_CRITICALITY_MATRIX.md`: which dependencies matter most
+- `INCIDENT_CLASSIFICATION.md`: how severe an incident is and where it is recorded
 - `PROFILE_SUPPORT_MATRIX.md`: which deployment profiles are actually supported
 - `SECURITY_POSTURE.md`: what security claims are actually true
 - `OPERATOR_RUNBOOK.md`: how operators should interpret and respond to runtime state
