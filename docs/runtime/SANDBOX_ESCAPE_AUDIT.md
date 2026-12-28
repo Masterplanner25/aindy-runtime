@@ -3039,3 +3039,37 @@ to `af7dfc4`'s. No Dependabot alert was open just before the tag.
 - The tag is lightweight, unlike every earlier release tag (annotated). Nothing depends on the type; it was left as is
   rather than force-pushed, which would have re-triggered `publish.yml`.
 
+## Entry 075 — 2026-12-27
+
+**Trigger:** `v2.48.0` release tag (`sandbox-escape-linux.yml`, run `52199247849`).
+**Commit:** `b7d50bf` (release PR #1198's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586`, unchanged from Entry 074.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 7.41s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `52199247849`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.47.0..v2.48.0` over `sandbox_runner.py`,
+`sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/`, `sandbox-escape-linux.yml` and `publish.yml` is empty.
+
+**Near the boundary, recorded so nobody reads it as inside:**
+- DEC-156 (#1197) adds a readiness check on the syscall registry and an opt-in fail-closed quota admission.
+- #1196 reads a deployment profile's requirements from its contract. That includes `hostile-third-party`, which stays
+  unsatisfiable without a strong-sandbox launcher (SANDBOX-LAUNCHER-1).
+- #1193 counts a Nodus guest's `sys()` effects in the worker. It changes counters only, not the guest's confinement.
+
+None touches the container sandbox.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `b7d50bf`'s. No Dependabot alert was open just before the tag.
+
+**Publish (run `52199247840`):**
+- The `production` environment gate was passed.
+- The wheel read back from PyPI (sha256 `1c879163d43647fc…`) carries `Version: 2.48.0`, `Requires-Dist:
+  nodus-lang==6.7.0`, `pymongo==4.20.3`, `model_registry.runtime_owned_table_names`, the DEC-156 `quota_backend`
+  blocker, the platform SPA (24 files under `AINDY/platform/dist/`), and no `.nodus/` entry.
+- Boot Smoke on the published wheel installed on **attempt 1**.
+- The GitHub release is non-draft (01:09Z on 2026-12-28).
+- The tag is annotated again; v2.47.0's was the one lightweight exception.
+
