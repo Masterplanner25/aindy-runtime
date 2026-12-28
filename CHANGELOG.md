@@ -4,6 +4,77 @@
 
 _Nothing yet._
 
+## 2.48.0 — 2026-12-27
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.48.0.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). No dependency changes in the Python package;
+no ui-kit or aindy-sdk release.
+
+- **`/ready` can now fail with `syscall_registry`** (DEC-156) when domain syscall registration did not finish. A
+  healthy boot is unaffected.
+- **New opt-in `AINDY_QUOTA_FAIL_CLOSED`** (default off): with `REDIS_URL` set, a quota-Redis outage refuses
+  admission with HTTP 503 and fails `/ready` with `quota_backend`, instead of falling back to per-process counting.
+- **The runtime's table lists are public** (`AINDY.db.model_registry.runtime_owned_table_names()`); an app's Alembic
+  can import them instead of copying them.
+
+### Added — the runtime's table lists are derived and public (ALEMBIC-TABLE-LIST-1, #1191)
+
+- `AINDY.db.model_registry.runtime_owned_table_names()` returns every runtime-owned table (39 today),
+  including the `create_all`-managed `memory_nodes` and `memory_links`.
+  `runtime_alembic_table_names()` returns the 37 that runtime Alembic tracks.
+- The runtime's `alembic/env.py` derives `_RUNTIME_TABLES` from the second instead of a hand copy.
+  The copy lacked five tables the runtime's own migrations created (`effect_reversals`,
+  `mcp_oauth_clients`, `mcp_oauth_grants`, `nodus_workflows`, `user_provider_keys`), so runtime
+  autogenerate never saw a change to them. It also still listed `nodus_trace_events`, dropped in `0009`.
+- An app's Alembic can now import `runtime_owned_table_names()` instead of copying the list.
+  The import is what keeps the two from drifting again.
+
+### Fixed — the scheduled-job listing reports each job's next run (SCHEDULE-NEXT-RUN-1, #1192)
+
+- `GET /platform/nodus/schedule` returned `next_run_at: None` for every job, including one that
+  fires every minute. Only the create response computed it. The listing now computes it per job
+  from the stored cron, the same way. A stored cron that no longer parses reads `None`, and the
+  rest of the list is unaffected.
+
+### Fixed — a Nodus run's write and event counts include its `sys()` calls (NODUS-RESULT-COUNTERS-1, #1193)
+
+- `memory_writes_count` and `events_emitted` on a Nodus execution record (`POST /platform/nodus/run`,
+  scheduled-job outcomes, the `nodus.execute.completed` event, the CLI) counted only writes from the
+  guest's `remember()` and events on the Nodus VM's own bus. A script that wrote and emitted through
+  `sys(...)`, the usual way, reported 0 and 0.
+- Completed `sys()` memory writes and event emits are now counted too. A refused, `partial` or
+  `unknown` call is not. Nothing is written or emitted differently: only the reported counts change.
+
+### Fixed — `SyscallResponseStatus` names every envelope status (SYSCALL-STATUS-ENUM-1, #1195)
+
+- `AINDY.kernel.condition_codes.SyscallResponseStatus` named only `success` and `error`, but a syscall
+  envelope's `status` can also be `partial` (EFFECT-PARTIAL-1) or `unknown` (EFFECT-OUTCOME-UNKNOWN-1).
+  It now has `PARTIAL` and `UNKNOWN`, and `kernel/syscall_outcome.py` builds `ENVELOPE_STATUSES` from the
+  enum, so there is one vocabulary. Values were only added, so nothing that compares against the old
+  two changes. Still treat any status you do not recognise as not-success.
+
+### Fixed — a deployment profile requires what its contract declares (HOSTILE-PROFILE-REQUIRES-1, #1196)
+
+- `redis_required()`, `worker_required()`, `event_bus_required()` and `queue_backend_required()`
+  checked only for `distributed-api`. `hostile-third-party`, which declares all four as required,
+  got no startup worker-presence check, Redis was not critical on `/ready`, and the
+  deployment-contract `requires` block reported all four false. They now read the active profile's
+  `required_dependencies`.
+- `single-instance` and `distributed-api` behave exactly as before. `hostile-third-party` cannot
+  be satisfied yet (no strong-sandbox launcher, SANDBOX-LAUNCHER-1), so no running deployment
+  changes.
+
+### Added — `/ready` checks the syscall registry; an opt-in fail-closed quota mode (DEC-156, #1197)
+
+- **`/ready` fails with `syscall_registry`** when fewer syscalls are registered than
+  `SYSCALL_REGISTRY_MIN_COUNT`, so domain registration did not finish. It used to answer 200, and only
+  `/health/deep` showed the gap. A healthy boot is unaffected.
+- **New, opt-in: `AINDY_QUOTA_FAIL_CLOSED`** (default off). With it on and `REDIS_URL` set, an
+  unreachable quota Redis refuses admission (`QUOTA_BACKEND_UNAVAILABLE`, **HTTP 503**, not the
+  limit's 429), and `/ready` fails with `quota_backend`. Off, an outage still falls back to
+  per-process counting, which lets a tenant exceed `AINDY_QUOTA_MAX_CONCURRENT` across processes.
+- Two new `ReadinessBlockerCode` values: `syscall_registry` and `quota_backend`.
+
 ## 2.47.0 — 2026-12-27
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.47.0.md`.
