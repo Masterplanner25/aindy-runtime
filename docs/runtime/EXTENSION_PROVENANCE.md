@@ -39,13 +39,22 @@ Verification classes:
   not require it).
 - `declared-no-local-bytes`
   A Python extension declared provenance but the runtime had no source file to
-  hash, so **the declared integrity is not checked**.
+  hash, so **the declared integrity is not checked**. *Corrected 2026-12-27 (#1203):* this class is
+  for first-party extensions only. An `external-third-party` extension with no local bytes is now
+  **refused**, because it can't be verified. No current registration path reached that case.
 - `legacy-restore-unverified`
   A persisted external registration was restored without stored provenance. It is
   identified but was not admitted through the current gate.
 
-The health summary counts only `declared-and-verified` as verified; it counts
-**every other class, including the two unverified ones, as `derived_count`**.
+~~The health summary counts only `declared-and-verified` as verified; it counts
+**every other class, including the two unverified ones, as `derived_count`**.~~
+*Corrected 2026-12-27 (#1203):* the summary has four counts:
+- `verified_count`: `declared-and-verified`;
+- `derived_count`: `runtime-derived` only;
+- `unverified_count`: `declared-no-local-bytes` and `legacy-restore-unverified`;
+- `missing_count`: entries with no class.
+
+`by_verification` gives the count per class.
 
 ## Current Policy
 

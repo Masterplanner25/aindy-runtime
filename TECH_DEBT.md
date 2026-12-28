@@ -18066,8 +18066,20 @@ in the next release's `APP_HANDOFF`.
 `tests/unit/test_signing_trust_source.py` (11 tests) drives a signed artifact, an unsigned one and an
 untrusted-key one through `register_external_node` with only these settings. Every behaviour test
 fails on the old code; the two controls (enforcement off, `single-instance`) pass on both.
-**Remains, smaller and separate:** the `derived_count` grouping of two unverified classes, and the
-unchecked `declared-no-local-bytes` integrity (both below). Unreleased until the next release.
+~~**Remains, smaller and separate:** the `derived_count` grouping of two unverified classes, and the
+unchecked `declared-no-local-bytes` integrity (both below).~~ **Both CLOSED 2026-12-27 (#1203):**
+- **The summary:** `summarize_extension_provenance` counts `derived_count` for `runtime-derived`
+  only, adds `unverified_count` for `legacy-restore-unverified` + `declared-no-local-bytes`, and a
+  per-class `by_verification`.
+- **The unchecked integrity:** `derive_python_extension_provenance` refuses an
+  `external-third-party` extension that declares provenance with no local bytes to verify,
+  instead of recording an unchecked claim.
+  - **Reachability, traced:** none today. Manifest bootstrap refuses external owners first
+    (`registry.py`), and external plugin nodes go through the artifact path, which always has
+    bytes. The refusal closes it in the function itself.
+
+`tests/unit/test_provenance_side_items.py` (4 tests). Both behaviour tests fail on the old code, and
+both controls pass. Unreleased until the next release.
 
 *The original finding follows.*
 
