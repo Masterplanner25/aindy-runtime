@@ -68,7 +68,7 @@ dependencies = [
   "passlib==1.9.6",
   "pendulum==3.3.0",
   "pgvector==0.5.1",
-  "prometheus-fastapi-instrumentator==8.1.0",
+  "prometheus-fastapi-instrumentator==8.1.1",
   "psycopg2==2.9.13",
   "pydantic==2.14.4",
   "pydantic-settings==2.15.0",
