@@ -872,6 +872,37 @@ def _init_mongodb() -> None:
         logger.warning("MongoDB init failed â€” social features degraded: %s", exc)
 
 
+def _report_trusted_signing_keys() -> None:
+    """SIGNING-TRUST-SOURCE-1: say at boot which plugin-signing keys are trusted, by fingerprint.
+
+    Warn-only. Signature enforcement is decided at load time; this makes the trust source visible
+    before the first plugin is refused or admitted.
+    """
+    try:
+        from AINDY.platform_layer.extension_signing import describe_trust_source, require_signed_plugins
+
+        trust = describe_trust_source()
+        fingerprints = trust["configured_fingerprints"]
+        if trust["rejected_entries"]:
+            logger.error(
+                "[startup] %s: %d entr%s rejected (not a base64 32-byte Ed25519 public key); "
+                "signatures by those keys will not verify",
+                trust["env_var"],
+                trust["rejected_entries"],
+                "y" if trust["rejected_entries"] == 1 else "ies",
+            )
+        if fingerprints:
+            logger.info("[startup] trusted plugin-signing keys: %s", ", ".join(fingerprints))
+        elif require_signed_plugins():
+            logger.warning(
+                "[startup] AINDY_REQUIRE_SIGNED_PLUGINS is on but %s is empty: on a production-safe "
+                "profile every external third-party plugin artifact will be refused",
+                trust["env_var"],
+            )
+    except Exception as exc:  # pragma: no cover - reporting never fails startup
+        logger.warning("[startup] trusted signing key report skipped: %s", exc)
+
+
 def _report_email_channel() -> None:
     """Log which outbound-email route is live (FR-6 Phase A). Never fatal."""
     try:
@@ -1753,6 +1784,8 @@ async def lifespan(app: FastAPI):
     # learn at boot that runtime-sent mail is unconfigured, rather than when a locked-out
     # user's password reset fails closed.
     _report_email_channel()
+    # SIGNING-TRUST-SOURCE-1: the plugin-signing trust source, by fingerprint.
+    _report_trusted_signing_keys()
     # Phase 7: start background services and determine background role.
     _start_background_services(SessionLocal)
     enable_background = background_tasks_enabled()

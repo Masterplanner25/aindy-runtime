@@ -438,6 +438,12 @@ def _describe_and_enforce_signature(
         verify_bundle_signature,
     )
 
+    if deployment_profile is None:
+        # SIGNING-TRUST-SOURCE-1: no caller passed one, so the profile read as "" and the
+        # signature requirement could never apply. Use the profile this process runs under.
+        from AINDY.platform_layer.deployment_contract import active_deployment_profile_name
+
+        deployment_profile = active_deployment_profile_name()
     profile = str(deployment_profile or "").strip()
     enforced = require_signature and require_signed_plugins() and signature_required(profile)
 

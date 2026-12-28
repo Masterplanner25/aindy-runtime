@@ -145,7 +145,7 @@ absent from the original text. Each is defensible because it is *tested*, not me
   refuse unsigned or untrusted bundles; enforcement for external third-party artifacts is
   gated by `AINDY_REQUIRE_SIGNED_PLUGINS`. **Not usable yet (2026-12-25):** nothing outside
   the unit tests can add a key to the trust registry, so no signature verifies and enforcement
-  refuses every external artifact (`SIGNING-TRUST-SOURCE-1`).
+  refuses every external artifact (`SIGNING-TRUST-SOURCE-1`). *Updated 2026-12-27 (SIGNING-TRUST-SOURCE-1, #1201; ships in the release after 2.48.0):* an operator sets trusted keys in `AINDY_TRUSTED_SIGNING_KEYS` (base64 raw Ed25519 public keys, comma- or space-separated), which are logged at boot by fingerprint. Signature enforcement uses the process's active deployment profile, and the profiles that require a signature are the deployment contract's production-safe ones: `distributed-api`, `distributed-worker` and `hostile-third-party`.
 - **Brokered secrets.** `platform_layer/secret_broker.py` resolves credentials
   just-in-time under a capability scope, with env/file/Vault/chain backends. Secrets are
   consumed in-tool and never transit the trace-logged syscall envelope.

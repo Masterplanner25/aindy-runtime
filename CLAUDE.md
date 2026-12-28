@@ -251,7 +251,6 @@ _None open. FR-15 closed 2026-12-27 (DEC-157); its distributed evidence is DISTR
 
 - **API-CONTRACT-UNENFORCED-1** — P2: the app's imports outran `PUBLIC_API_CONTRACT.md` (24 undeclared, classified by DEC-152); nothing checks app → runtime imports. Open for the app-side guard; ask in the next APP_HANDOFF.
 - **ALEMBIC-TABLE-LIST-1** — runtime's `_RUNTIME_TABLES` is derived (`model_registry.runtime_alembic_table_names()`, 12-27); the app's copy still lacks 6 (+ `memory_*`). Tell the app about a new runtime table until it imports `runtime_owned_table_names()`.
-- **SIGNING-TRUST-SOURCE-1** — P2: plugin signing can't be enabled; only tests call `register_trusted_key`, so `AINDY_REQUIRE_SIGNED_PLUGINS` on production refuses every external artifact. Fails closed.
 - **EXT-CAP-POLICY-DRIFT-1** — the extension capability policy on `/api/version` says writes are denied (a per-call temp dir is writable) and lists two capabilities no surface supports.
 - **SYSCALL-STABILITY-2** — `SyscallEntry.stable` defaults `True`: a new syscall is advertised stable unless its author opts out (15 of 24 today).
 - **EVENT-COMMIT-SIDE-EFFECT-1** — `emit_system_event(db=<request session>)` commits the handler's pending writes mid-request (confirmed: planner's `perform_external_call`). Census before fixing.

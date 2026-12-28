@@ -16,6 +16,8 @@ deployable extensions. Source: `AINDY/platform_layer/extension_provenance.py`
 > verification classes where the code has four. Corrected below. **Signing cannot be enabled on
 > a real deployment:** nothing outside the unit tests can add a key to the trust registry
 > (`SIGNING-TRUST-SOURCE-1`).
+>
+> *Updated 2026-12-27 (SIGNING-TRUST-SOURCE-1, #1201; ships in the release after 2.48.0):* an operator sets trusted keys in `AINDY_TRUSTED_SIGNING_KEYS` (base64 raw Ed25519 public keys, comma- or space-separated), which are logged at boot by fingerprint. Signature enforcement uses the process's active deployment profile, and the profiles that require a signature are the deployment contract's production-safe ones: `distributed-api`, `distributed-worker` and `hostile-third-party`.
 
 ## What The Runtime Records
 
@@ -70,11 +72,18 @@ surfaces: `dynamic-plugin-node`, `webhook-node`, `webhook-subscription`, `dynami
 - **Enforcement is opt-in:** with `AINDY_REQUIRE_SIGNED_PLUGINS=1`, on a production profile,
   an `external-third-party` artifact that is unsigned, untrusted or badly signed is
   **refused**. Otherwise the result is recorded and never blocks the load.
-- ★ **The trust registry is empty on every real deployment.** It is an in-memory dict; the only
+- ~~★ **The trust registry is empty on every real deployment.** It is an in-memory dict; the only
   callers of `register_trusted_key` are unit tests. No setting, file or CLI loads a key.
   So every signature records `unverified` ("not in the trust registry"), and turning on
   `AINDY_REQUIRE_SIGNED_PLUGINS` on a production profile refuses **every** external plugin
-  artifact (`SIGNING-TRUST-SOURCE-1`).
+  artifact (`SIGNING-TRUST-SOURCE-1`).~~
+- **The trust source** *(corrected 2026-12-27, #1201)*: keys come from `AINDY_TRUSTED_SIGNING_KEYS`,
+  re-read when it changes, plus any `register_trusted_key` call. A malformed entry is rejected and
+  logged, never trusted. With enforcement on, a production-safe profile (`distributed-api`,
+  `distributed-worker`, `hostile-third-party`, from the deployment contract) refuses an unsigned or
+  untrusted external plugin artifact, and admits one signed by a configured key. The process's
+  active deployment profile is used. `tests/unit/test_signing_trust_source.py` drives this through
+  `register_external_node`.
 
 There is no remote package registry or publisher identity service; `publisher` is a declared
 string, not verified.
