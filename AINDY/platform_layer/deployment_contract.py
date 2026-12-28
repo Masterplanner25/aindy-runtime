@@ -971,27 +971,43 @@ def validate_worker_deployment_profile() -> dict[str, Any]:
     return contract
 
 
-def redis_required() -> bool:
+def _active_api_profile_dependencies() -> dict[str, Any] | None:
+    """The active API profile's declared `required_dependencies`, or None if it cannot resolve.
+
+    HOSTILE-PROFILE-REQUIRES-1: the four `*_required()` functions below used to test
+    `profile_name == distributed-api`, so `hostile-third-party` — whose contract declares Redis, the
+    event bus, the queue backend and a worker as required — got none of them: no worker-presence
+    check at startup, Redis not critical on `/ready`, and `requires` reporting all four false. They
+    now read the profile's own contract, so a declaration and its enforcement cannot diverge.
+    """
     try:
         profile_name, _ = resolve_api_deployment_profile()
+        return dict(get_deployment_profile_contract(profile_name).get("required_dependencies") or {})
     except Exception:
+        return None
+
+
+def _requires(dependency: str) -> bool:
+    deps = _active_api_profile_dependencies()
+    if deps is None:
         return settings.requires_redis
-    return profile_name == DEPLOYMENT_PROFILE_DISTRIBUTED_API
+    return bool(deps.get(dependency))
+
+
+def redis_required() -> bool:
+    return _requires("redis")
 
 
 def worker_required() -> bool:
-    return (
-        not settings.is_testing
-        and redis_required()
-    )
+    return not settings.is_testing and _requires("worker_process")
 
 
 def event_bus_required() -> bool:
-    return redis_required()
+    return _requires("event_bus")
 
 
 def queue_backend_required() -> bool:
-    return redis_required()
+    return _requires("queue_backend")
 
 
 def schema_enforcement_required() -> bool:
