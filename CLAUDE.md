@@ -253,7 +253,6 @@ _None open. FR-15 closed 2026-12-27 (DEC-157); its distributed evidence is DISTR
 - **ALEMBIC-TABLE-LIST-1** — runtime's `_RUNTIME_TABLES` is derived (`model_registry.runtime_alembic_table_names()`, 12-27); the app's copy still lacks 6 (+ `memory_*`). Tell the app about a new runtime table until it imports `runtime_owned_table_names()`.
 - **EXT-CAP-POLICY-DRIFT-1** — the extension capability policy on `/api/version` says writes are denied (a per-call temp dir is writable) and lists two capabilities no surface supports.
 - **SYSCALL-STABILITY-2** — `SyscallEntry.stable` defaults `True`: a new syscall is advertised stable unless its author opts out (15 of 24 today).
-- **EVENT-COMMIT-SIDE-EFFECT-1** — `emit_system_event(db=<request session>)` commits the handler's pending writes mid-request (confirmed: planner's `perform_external_call`). Census before fixing.
 - **AGENT-ROSTER-VOCAB-1** — `SYSTEM_AGENT_SPECS` is a vocabulary under `db/models/` (predates the rule): editing a system agent costs a schema bump.
 - **MEMORY-FORMULA-DRIFT-1** — recall's returned `formula` omits the `impact_bonus` term the score includes.
 - **NODUS-SCRIPT-STORE-1** — `nodus_script_store` (unversioned) was never folded into `nodus_workflows` as RTR-1 §9 planned; `/platform/nodus` still uses it.
@@ -335,6 +334,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - A provider with no API key is never called; the refusal is operational and stops the embedding sweep: DEC-155
 - `/ready` fails on a short syscall registry; opt-in fail-closed quota (`AINDY_QUOTA_FAIL_CLOSED`, 503): DEC-156
 - FR-15 closed for thread mode; distributed evidence split out (DISTRIBUTED-DISPATCH-EVIDENCE-1): DEC-157
+- In-request events ride the handler's transaction; facts are `independent=True` (own session): DEC-158
 
 ### Standing rule — not an item
 

@@ -12,7 +12,7 @@ Authenticated endpoints:
 Phase 3: Uses PostgreSQL User model via DB session (replaced in-memory store).
 """
 from fastapi import APIRouter, Depends, HTTPException, Request
-from AINDY.core.execution_signal_helper import queue_system_event
+from AINDY.core.system_event_service import emit_system_event
 from sqlalchemy.orm import Session
 from AINDY.core.execution_helper import execute_with_pipeline_sync
 from AINDY.db.database import get_db
@@ -41,7 +41,6 @@ from AINDY.services.auth_service import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-emit_system_event = queue_system_event
 initialize_signup_state = None
 
 
@@ -116,6 +115,8 @@ def register(
                 )
                 return {"status": "verification_sent"}
             emit_system_event(
+                # DEC-158: records a fact already final outside this transaction.
+                independent=True,
                 db=db,
                 event_type="auth.register.completed",
                 user_id=user.id,
@@ -135,7 +136,9 @@ def register(
         handler=handler,
         metadata={"db": db},
         # NEVER body.model_dump() — RegisterRequest carries the plaintext password and
-        # input_payload is persisted on the ExecutionUnit. This route (and login) had been
+        # input_payload is a request-scoped surface: today the pipeline reads only its query/name keys
+        # for memory recall, and does not persist it (checked 2026-12-27), but treat it as logged.
+        # This route (and login) had been
         # writing raw passwords into the execution record; the same surface /password/change
         # was deliberately kept clear of.
         input_payload={"email": body.email, "username": body.username},
@@ -156,6 +159,8 @@ def login(
     def handler(ctx):
         user = authenticate_user(email=body.email, password=body.password, db=db)
         emit_system_event(
+            # DEC-158: records a fact already final outside this transaction.
+            independent=True,
             db=db,
             event_type="auth.login.completed",
             user_id=user.id,
@@ -246,6 +251,8 @@ def change_password(
             db=db,
         )
         emit_system_event(
+            # DEC-158: records a fact already final outside this transaction.
+            independent=True,
             db=db,
             event_type="auth.password.changed",
             user_id=user.id,
@@ -339,6 +346,8 @@ def verify_email(
 
         user = confirm_email_verification(token=body.token, db=db)
         emit_system_event(
+            # DEC-158: records a fact already final outside this transaction.
+            independent=True,
             db=db,
             event_type="auth.email.verified",
             user_id=user.id,
@@ -486,6 +495,8 @@ def reset_password(
             token=body.token, new_password=body.new_password, db=db
         )
         emit_system_event(
+            # DEC-158: records a fact already final outside this transaction.
+            independent=True,
             db=db,
             event_type="auth.password.reset",
             user_id=user.id,

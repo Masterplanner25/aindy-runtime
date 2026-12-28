@@ -275,6 +275,8 @@ def rotate_secret_key(
 
         auth_service.rotate_signing_key(body.new_key)
         emit_system_event(
+            # DEC-158: records a fact already final outside this transaction.
+            independent=True,
             db=db,
             event_type="platform.secret_key.rotated",
             user_id=str(current_user.get("sub") or current_user.get("user_id") or ""),

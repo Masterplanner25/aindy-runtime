@@ -160,9 +160,17 @@ class ExecutionPipeline:
             rm_started = True
             syscall_unit_tokens = self._safe_bind_syscall_unit(ctx)
             handler_start = time.monotonic()
-            result = handler(ctx)
-            if inspect.isawaitable(result):
-                result = await result
+            # DEC-158 — mark the handler's window, so an event emitted on the handler's own
+            # session during it rides the handler's transaction instead of committing it.
+            from AINDY.platform_layer.trace_context import reset_handler_active, set_handler_active
+
+            handler_token = set_handler_active(True)
+            try:
+                result = handler(ctx)
+                if inspect.isawaitable(result):
+                    result = await result
+            finally:
+                reset_handler_active(handler_token)
             # EVENT-OUTBOX-1 (DEC-062) — the handler RETURNED: its work stands. A failure in the
             # post-handler machinery below (signals, envelope, events) must not roll it back;
             # only a handler that raised has "work that did not happen".

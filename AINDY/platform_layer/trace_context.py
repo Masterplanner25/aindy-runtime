@@ -9,6 +9,8 @@ from typing import Any, Iterator
 _trace_id_ctx: ContextVar[str] = ContextVar("trace_id", default="-")
 _parent_event_id_ctx: ContextVar[str] = ContextVar("parent_event_id", default="-")
 _pipeline_active_ctx: ContextVar[bool] = ContextVar("pipeline_active", default=False)
+# DEC-158 — true only while a pipeline's HANDLER runs (not the pipeline's own before/after work).
+_handler_active_ctx: ContextVar[bool] = ContextVar("aindy_pipeline_handler_active", default=False)
 _current_request_ctx: ContextVar[Any] = ContextVar("current_request", default=None)
 _current_execution_context_ctx: ContextVar[Any] = ContextVar(
     "current_execution_context", default=None
@@ -95,6 +97,19 @@ def set_pipeline_active(active: bool = True) -> Token:
 
 def reset_pipeline_active(token: Token) -> None:
     _pipeline_active_ctx.reset(token)
+
+
+def is_handler_active() -> bool:
+    """DEC-158: a request pipeline's handler is running in this context."""
+    return bool(_handler_active_ctx.get())
+
+
+def set_handler_active(active: bool = True) -> Token:
+    return _handler_active_ctx.set(bool(active))
+
+
+def reset_handler_active(token: Token) -> None:
+    _handler_active_ctx.reset(token)
 
 
 def get_current_request(default: Any = None) -> Any:
