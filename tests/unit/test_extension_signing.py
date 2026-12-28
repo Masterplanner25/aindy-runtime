@@ -110,7 +110,9 @@ def test_verify_bundle_bad_signature_denied():
 
 def test_signature_required_by_profile():
     assert signature_required("distributed-api") is True
-    assert signature_required("strong-sandbox") is True
+    assert signature_required("hostile-third-party") is True
+    assert signature_required("distributed-worker") is True
+    assert signature_required("strong-sandbox") is False  # never a real profile (SIGNING-TRUST-SOURCE-1)
     assert signature_required("single-instance") is False
     assert signature_required("") is False
 

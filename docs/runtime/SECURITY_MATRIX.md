@@ -272,7 +272,7 @@ is preserved.
   bundle signing exists (AGENT-HARDEN-10) with opt-in enforcement
   (`AINDY_REQUIRE_SIGNED_PLUGINS`), but it **cannot be used yet**: nothing outside the tests can
   add a trusted key, so enabling enforcement refuses every external artifact
-  (`SIGNING-TRUST-SOURCE-1`). *(Corrected 2026-12-25: this said signatures are not
+  (`SIGNING-TRUST-SOURCE-1`). *Updated 2026-12-27 (SIGNING-TRUST-SOURCE-1, #1201; ships in the release after 2.48.0):* an operator sets trusted keys in `AINDY_TRUSTED_SIGNING_KEYS` (base64 raw Ed25519 public keys, comma- or space-separated), which are logged at boot by fingerprint. Signature enforcement uses the process's active deployment profile, and the profiles that require a signature are the deployment contract's production-safe ones: `distributed-api`, `distributed-worker` and `hostile-third-party`. *(Corrected 2026-12-25: this said signatures are not
   implemented.)*
 
 ---

@@ -378,6 +378,19 @@ def background_leadership_mode_for_profile(profile_name: str) -> str:
     return str(get_deployment_profile_contract(profile_name)["background_leadership_mode"])
 
 
+def active_deployment_profile_name() -> str:
+    """The deployment profile this process runs under, for callers that are not handed one.
+
+    The API's resolution (explicit `AINDY_DEPLOYMENT_PROFILE`, else derived from
+    `EXECUTION_MODE`); in a worker, where `distributed-worker` is not a valid API profile, the
+    requested value itself. Never raises: an unresolvable profile reads as "".
+    """
+    try:
+        return resolve_api_deployment_profile()[0]
+    except Exception:
+        return os.getenv(DEPLOYMENT_PROFILE_ENV_VAR, "").strip()
+
+
 def production_safe_plugin_sandbox_required(profile_name: str) -> bool:
     return profile_name in {
         DEPLOYMENT_PROFILE_DISTRIBUTED_API,

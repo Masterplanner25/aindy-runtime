@@ -17,19 +17,19 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
+import os
+import re
 import threading
 from typing import Any, Optional
 
+logger = logging.getLogger(__name__)
+
 SIGNING_ALGORITHM = "ed25519"
 
-# Deployment profiles where a valid, trusted signature is mandatory.
-_PRODUCTION_PROFILES = {
-    "distributed-api",
-    "distributed-api-worker",
-    "production",
-    "strong-sandbox",
-    "strong-sandbox-vm",
-}
+#: SIGNING-TRUST-SOURCE-1 — the operator's trust source: base64 raw Ed25519 public keys (32 bytes),
+#: separated by commas or whitespace. Read per call, never cached at import.
+TRUSTED_KEYS_ENV = "AINDY_TRUSTED_SIGNING_KEYS"
 
 
 def _ed25519():
@@ -95,14 +95,67 @@ def register_trusted_key(public_key_b64: str) -> str:
     return fp
 
 
-def is_trusted(fingerprint: str) -> bool:
+_ENV_KEYS_CACHE: tuple[str, dict[str, str], list[str]] | None = None
+
+
+def _parse_env_trusted_keys(raw: str) -> tuple[dict[str, str], list[str]]:
+    """Parse ``AINDY_TRUSTED_SIGNING_KEYS``. Returns ({fingerprint: key}, [rejected entries]).
+
+    A malformed entry is rejected, never trusted: it is reported, and no signature can verify
+    against it, so an enforced load stays refused (fail closed).
+    """
+    keys: dict[str, str] = {}
+    rejected: list[str] = []
+    for entry in (token for token in re.split(r"[\s,]+", raw or "") if token):
+        try:
+            raw_key = base64.b64decode(entry, validate=True)
+            if len(raw_key) != 32:
+                raise ValueError(f"{len(raw_key)} bytes, expected 32")
+            _Priv, Pub, _ser = _ed25519()
+            Pub.from_public_bytes(raw_key)
+        except Exception as exc:  # noqa: BLE001 — any bad key is rejected, never trusted
+            rejected.append(f"{entry[:12]}…: {exc}")
+            continue
+        keys[key_fingerprint(entry)] = entry
+    return keys, rejected
+
+
+def env_trusted_keys() -> tuple[dict[str, str], list[str]]:
+    """The operator's configured trusted keys, re-read whenever the variable changes."""
+    global _ENV_KEYS_CACHE
+    raw = os.environ.get(TRUSTED_KEYS_ENV, "")
+    cached = _ENV_KEYS_CACHE
+    if cached is not None and cached[0] == raw:
+        return cached[1], cached[2]
+    keys, rejected = _parse_env_trusted_keys(raw)
+    _ENV_KEYS_CACHE = (raw, keys, rejected)
+    return keys, rejected
+
+
+def describe_trust_source() -> dict[str, Any]:
+    """For startup logging and /health: which keys are trusted, by fingerprint only."""
+    env_keys, rejected = env_trusted_keys()
     with _TRUST_LOCK:
-        return fingerprint in _TRUSTED
+        registered = sorted(_TRUSTED)
+    return {
+        "env_var": TRUSTED_KEYS_ENV,
+        "configured_fingerprints": sorted(env_keys),
+        "registered_fingerprints": registered,
+        "rejected_entries": len(rejected),
+    }
+
+
+def is_trusted(fingerprint: str) -> bool:
+    return trusted_public_key(fingerprint) is not None
 
 
 def trusted_public_key(fingerprint: str) -> Optional[str]:
+    """A trusted key: registered in-process, or configured in ``AINDY_TRUSTED_SIGNING_KEYS``."""
     with _TRUST_LOCK:
-        return _TRUSTED.get(fingerprint)
+        registered = _TRUSTED.get(fingerprint)
+    if registered is not None:
+        return registered
+    return env_trusted_keys()[0].get(fingerprint)
 
 
 def clear_trusted_keys() -> None:
@@ -129,7 +182,15 @@ def verify_bundle_signature(
 
 
 def signature_required(profile: str) -> bool:
-    return str(profile or "").strip().lower() in _PRODUCTION_PROFILES
+    """A trusted signature is mandatory (when enforcement is on) on the production-safe profiles.
+
+    Derived from the deployment contract: `distributed-api`, `distributed-worker` and
+    `hostile-third-party`. The list here used to be hand-written and named profiles that do not
+    exist, while omitting `distributed-worker` and `hostile-third-party`.
+    """
+    from AINDY.platform_layer.deployment_contract import production_safe_plugin_sandbox_required
+
+    return production_safe_plugin_sandbox_required(str(profile or "").strip().lower())
 
 
 def require_signed_plugins() -> bool:

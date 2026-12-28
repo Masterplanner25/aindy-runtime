@@ -18051,8 +18051,28 @@ in the next release's `APP_HANDOFF`.
 
 ## SIGNING-TRUST-SOURCE-1 — plugin signing cannot be enabled: nothing can put a key in the trust registry 🟠 P2 (found 2026-12-25, verifying `EXTENSION_PROVENANCE.md`)
 
-**Status: OPEN.** Fails closed, so not a bypass; the gap is a security control that is claimed
-(`SECURITY_POSTURE.md`, AGENT-HARDEN-10 CLOSED) but cannot be switched on.
+**Status: CLOSED (2026-12-27, #1201).** Plugin signing can be switched on:
+- **Trust source:** `AINDY_TRUSTED_SIGNING_KEYS`, base64 raw Ed25519 public keys separated by
+  commas or whitespace. It is re-read when it changes. A malformed entry is rejected and logged,
+  never trusted. `trusted_public_key()` consults it after the in-process registry.
+- **Boot log:** startup reports the fingerprints, and warns when `AINDY_REQUIRE_SIGNED_PLUGINS` is
+  on with no keys.
+- **Enforcement** uses the process's active deployment profile
+  (`deployment_contract.active_deployment_profile_name()`) when a caller passes none.
+- **Signature-required profiles** are the deployment contract's production-safe ones
+  (`distributed-api`, `distributed-worker`, `hostile-third-party`), replacing a hand-written list
+  that named profiles that don't exist.
+
+`tests/unit/test_signing_trust_source.py` (11 tests) drives a signed artifact, an unsigned one and an
+untrusted-key one through `register_external_node` with only these settings. Every behaviour test
+fails on the old code; the two controls (enforcement off, `single-instance`) pass on both.
+**Remains, smaller and separate:** the `derived_count` grouping of two unverified classes, and the
+unchecked `declared-no-local-bytes` integrity (both below). Unreleased until the next release.
+
+*The original finding follows.*
+
+**Status (until 2026-12-27): OPEN.** Fails closed, so not a bypass; the gap is a security control
+that is claimed (`SECURITY_POSTURE.md`, AGENT-HARDEN-10 CLOSED) but cannot be switched on.
 
 `extension_signing`'s trust registry is an in-memory dict filled only by
 `register_trusted_key()`. Its only callers are `tests/unit/test_extension_signing.py`. No setting,
