@@ -3073,3 +3073,38 @@ to `b7d50bf`'s. No Dependabot alert was open just before the tag.
 - The GitHub release is non-draft (01:09Z on 2026-12-28).
 - The tag is annotated again; v2.47.0's was the one lightweight exception.
 
+## Entry 076 — 2026-12-27
+
+**Trigger:** `v2.49.0` release tag (`sandbox-escape-linux.yml`, run `52220586219`).
+**Commit:** `f8efc6f` (release PR #1204's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586`, unchanged from Entry 075.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 7.19s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `52220586219`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.48.0..v2.49.0` over `sandbox_runner.py`,
+`sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/`, `sandbox-escape-linux.yml` and `publish.yml` is empty.
+
+**Near the boundary, recorded so nobody reads it as inside:**
+- #1201 makes plugin-bundle signing usable: an operator trust source, enforcement on the active deployment profile, and
+  the signature-required profiles read from the deployment contract.
+- #1203 refuses an external Python extension whose declared integrity has no local bytes to check, and splits the
+  provenance summary.
+
+Both act on plugin admission (provenance), before any sandbox launch; neither changes the container sandbox.
+DEC-158 (#1202) changes which transaction an in-request event rides.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `f8efc6f`'s. No Dependabot alert was open just before the tag.
+
+**Publish (run `52220586341`):**
+- The `production` environment gate was passed.
+- The wheel read back from PyPI (sha256 `b4182dfb4394fc42…`) carries `Version: 2.49.0`, `Requires-Dist:
+  nodus-lang==6.7.0`, `pymongo==4.20.3`, DEC-158's `independent` emit, `AINDY_TRUSTED_SIGNING_KEYS`, the platform SPA
+  (24 files under `AINDY/platform/dist/`), and no `.nodus/` entry.
+- Boot Smoke on the published wheel installed on **attempt 2**: the simple index lagged one retry.
+- The GitHub release is non-draft (04:04Z on 2026-12-28).
+- The tag is annotated.
+
