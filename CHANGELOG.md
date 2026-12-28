@@ -4,6 +4,58 @@
 
 _Nothing yet._
 
+## 2.49.0 — 2026-12-27
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.49.0.md`.
+No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). No dependency changes in the Python package;
+no ui-kit or aindy-sdk release.
+
+- **Events emitted during a request follow its transaction** (DEC-158). An event about the request's own work now lands
+  with it and rolls back with a failure. It no longer commits the handler's pending writes mid-request, or rolls them
+  back when the event fails. Facts that already happened survive a failed request: outbound calls
+  (`external.call.*` with `error.external_call`), the `auth.*` events and key rotation.
+- **Plugin signing can be switched on.** New `AINDY_TRUSTED_SIGNING_KEYS`. Configure keys **before** setting
+  `AINDY_REQUIRE_SIGNED_PLUGINS` on a production-safe profile.
+- **The provenance summary** in the health payloads has a new `unverified_count`; `derived_count` now means
+  `runtime-derived` only.
+
+### Added — plugin signing can be switched on: an operator trust source (SIGNING-TRUST-SOURCE-1, #1201)
+
+- **New `AINDY_TRUSTED_SIGNING_KEYS`:** base64 raw Ed25519 public keys, separated by commas or
+  whitespace. A declared plugin-bundle signature now verifies against these. Before, only an
+  in-process registration could add a key, and nothing outside the tests made one. Keys are logged
+  at boot by fingerprint (`sha256:<hex>`); a malformed entry is rejected and logged, never trusted.
+- **Signature enforcement** (`AINDY_REQUIRE_SIGNED_PLUGINS`, still default off) uses the process's
+  active deployment profile, and applies on the deployment contract's production-safe profiles:
+  `distributed-api`, `distributed-worker` and `hostile-third-party`. **If you set
+  `AINDY_REQUIRE_SIGNED_PLUGINS` on one of these profiles, configure `AINDY_TRUSTED_SIGNING_KEYS`
+  first:** an unsigned or untrusted external third-party plugin artifact is refused.
+- Startup warns when enforcement is on and no trusted key is configured.
+
+### Fixed — an event emitted during a request no longer commits or rolls back the handler's work (DEC-158, #1202)
+
+- `emit_system_event` given the request's own session during the handler committed the handler's
+  pending writes mid-request (a later failure could not undo them), and on a failed emit rolled
+  the session back, discarding them. It now rides the handler's transaction, and never commits or
+  rolls back the request session itself.
+- Events that record a fact already final outside the request are written in their own
+  transaction and **survive a failed request**: `external.call.*` and its `error.external_call`
+  companion (the call left the process), the
+  `auth.*` events (their changes commit before the event) and `platform.secret_key.rotated`. A
+  request that fails after an outbound provider call keeps its `external.call.*` record, so
+  `external.call.failed` and `error.external_call` counts no longer disagree.
+
+### Changed — the extension provenance summary separates unverified entries (#1203)
+
+- The `extension_provenance` summary in the health payloads counted every entry that was not
+  `declared-and-verified` as `derived_count`, including the two classes whose integrity was never
+  checked. `derived_count` now means `runtime-derived` only. A new `unverified_count` covers
+  `legacy-restore-unverified` and `declared-no-local-bytes`, and `by_verification` gives the count
+  per class.
+- An `external-third-party` Python extension that declares provenance with no local source bytes
+  is refused, because there is nothing to verify the declaration against. No current registration
+  path reaches this; first-party extensions keep `declared-no-local-bytes`.
+
 ## 2.48.0 — 2026-12-27
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.48.0.md`.
