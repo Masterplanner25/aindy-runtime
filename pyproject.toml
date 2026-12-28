@@ -88,7 +88,7 @@ dependencies = [
   "SQLAlchemy==2.1.8",  # bare postgresql:// = psycopg 3 from 2.1; see normalize_database_url
   "starlette==1.11.2",
   "tenacity==9.2.1",
-  "tqdm==4.70.1",
+  "tqdm==4.70.2",
   "truststore==0.10.5",
   "typing-inspection==0.4.5",
   "typing_extensions==4.16.0",
