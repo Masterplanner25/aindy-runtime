@@ -170,6 +170,15 @@ def derive_python_extension_provenance(
                 extension_id=payload["extension_id"],
             )
             verification = "declared-and-verified"
+        elif provenance_required(owner_class=resolved, surface=surface):
+            # An external third-party extension declares provenance so it can be VERIFIED. With
+            # no local bytes there is nothing to verify against, so refuse rather than record an
+            # unchecked claim. (No current registration path reaches this: manifest bootstrap
+            # refuses external owners, and external plugin nodes go through the artifact path.)
+            raise ValueError(
+                f"{surface} {extension_name!r} declares provenance but has no local source bytes "
+                "to verify its integrity against"
+            )
         else:
             verification = "declared-no-local-bytes"
     elif provenance_required(owner_class=resolved, surface=surface):
@@ -343,8 +352,13 @@ def summarize_extension_provenance(entries: list[dict[str, Any]]) -> dict[str, A
         "present": bool(entries),
         "total_count": len(entries),
         "verified_count": 0,
+        # runtime-derived only: the runtime hashed the bytes itself, nothing was declared.
         "derived_count": 0,
+        # Declared or restored but NOT checked against bytes (legacy-restore-unverified,
+        # declared-no-local-bytes). These used to be counted as "derived".
+        "unverified_count": 0,
         "missing_count": 0,
+        "by_verification": {},
         "by_owner_class": {
             OWNER_RUNTIME_BUILTIN: 0,
             OWNER_FIRST_PARTY_APP: 0,
@@ -367,10 +381,14 @@ def summarize_extension_provenance(entries: list[dict[str, Any]]) -> dict[str, A
             summary["by_owner_class"][owner_class] += 1
         if surface:
             summary["by_surface"][surface] = summary["by_surface"].get(surface, 0) + 1
+        if verification:
+            summary["by_verification"][verification] = summary["by_verification"].get(verification, 0) + 1
         if verification == "declared-and-verified":
             summary["verified_count"] += 1
-        elif verification:
+        elif verification == "runtime-derived":
             summary["derived_count"] += 1
+        elif verification:
+            summary["unverified_count"] += 1
         else:
             summary["missing_count"] += 1
         summary["entries"].append(dict(entry))
