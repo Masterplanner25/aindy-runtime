@@ -68,7 +68,7 @@ now be taken from [Cross-Repo Compatibility](../governance/CROSS_REPO_COMPATIBIL
 |---|---|
 | the `AINDY.platform_layer.*` entries match `platform_layer.__all__` / `PUBLIC_MODULES` | `tests/unit/test_platform_layer_boundary.py` (runtime) |
 | runtime code does not import `apps.*` | the app's `tests/unit/test_import_boundaries.py` (walks the installed `AINDY/` tree) |
-| apps import only listed modules | **none** — 24 undeclared imports accumulated without a failure (`API-CONTRACT-UNENFORCED-1`) |
+| apps import only listed modules | the app's `tests/unit/test_runtime_public_api_imports.py` and `scripts/check_app_imports.py` in app CI (since the app's #739, 2026-12-27; `API-CONTRACT-UNENFORCED-1` closed). Before that: none, and 24 undeclared imports accumulated without a failure |
 
 **Listing a package does not list its submodules.** The lists name `AINDY.utils` and
 `AINDY.utils.uuid_utils` separately, so a listed package covers only what it exports;
