@@ -126,7 +126,8 @@ docker compose --profile full up -d
 
 > **The worker does not boot from the stock compose file** (noted 2026-12-27). It always runs
 > the `distributed-worker` profile, which needs an explicit, digest-pinned plugin sandbox that this
-> file does not configure. See the header of `docker-compose.yml` and FR-15 in `TECH_DEBT.md`.
+> file does not configure. See the header of `docker-compose.yml` and DISTRIBUTED-DISPATCH-EVIDENCE-1
+> in `TECH_DEBT.md`.
 
 **With metrics** (Prometheus on port 9090):
 ```bash

@@ -8403,8 +8403,35 @@ Validation` enforces — which is why nothing caught it.
 
 ## FR-15 — dispatch into the execution pipeline is serialised through a 1s single-instance job
 
-**Status: OPEN — P0 (defect), diagnosed 2026-08-15. RE-SCOPED 2026-09-01: the remaining work
-is a BUILD, not the flag flip this entry advertised for two weeks.**
+**Status: CLOSED (2026-12-27, DEC-157) — fixed and default-on in thread mode, which every live
+deployment runs. The distributed half's production evidence moved to
+DISTRIBUTED-DISPATCH-EVIDENCE-1 (P2, deferred).**
+
+**Close record (2026-12-27).**
+- **Live check** (read-only, on the app server): the app's API runs `EXECUTION_MODE=thread`
+  (`ENV=development`, Redis present), and there is **no worker container**. Claw runs thread mode
+  too. In the app's API, `async_scheduler_dispatch_enabled()` returns **True**: the fix from (a) is
+  active. The app's `AINDY_ASYNC_HEAVY_EXECUTION=false` governs the route-level heavy path only.
+- **The distributed half has no production user.** The P0 assumed production was distributed
+  because `docker-compose.prod.yml` sets `EXECUTION_MODE: distributed`. No live stack is, and that
+  overlay's worker cannot boot as shipped: it needs a configured plugin sandbox, an infrastructure
+  and security decision nobody has taken.
+- **Item (2) of "Remaining" is done.** `execution_pipeline/waits.py` was removed (#558 stopped
+  the request-scoped session; #679 deleted the file). Both flow-wait sites register
+  `build_flow_resume_callback`. `core/resume_reconstruction.py` rebuilds `flow` and `agent`
+  resumes from `run_id` + `eu_type` in the worker, and an unrebuildable resume dead-letters rather
+  than ACKing.
+- **What closing does NOT claim:** a production distributed stack has never run the async path
+  with the flag on. That claim is DISTRIBUTED-DISPATCH-EVIDENCE-1's, with the dev-host evidence
+  (#751) and the sandbox prerequisite carried over. The "do not close on the opt-in" rule below
+  still holds for *that* item; this closes the defect live deployments had.
+- **Open question:** the app filed this after a 177-second gap. Its confirmation that the gap is
+  gone on thread mode has never been recorded. It is asked in the next app handoff.
+
+*The record as it stood follows.*
+
+**Status (until 2026-12-27): OPEN — P0 (defect), diagnosed 2026-08-15. RE-SCOPED 2026-09-01: the
+remaining work is a BUILD, not the flag flip this entry advertised for two weeks.**
 
 > **Read this first.** `(a)` shipped for **thread mode** on 2026-09-01 and the default is on.
 > **Distributed deployments are UNCHANGED and still starving** — `docker-compose.prod.yml`
@@ -18738,4 +18765,30 @@ UI reading the listing cannot tell when a job will next run, and `None` reads li
 **Fix:** compute it in the list path too: build the `CronTrigger` from `cron_expression` per row
 and call `_next_run`, or read the live APScheduler job's `next_run_time`. Add a test that the
 listing's `next_run_at` is non-null for an active job.
+
+---
+
+## DISTRIBUTED-DISPATCH-EVIDENCE-1 — the distributed async dispatch path has never run on a production stack 🟠 P2, deferred (split from FR-15 2026-12-27, DEC-157)
+
+**Status: DEFERRED — picked up when a distributed deployment is planned.**
+
+FR-15's fix is default-on in thread mode, and every live deployment runs thread mode, so FR-15 is
+closed. The distributed half (`EXECUTION_MODE=distributed` + `AINDY_ASYNC_SCHEDULER_DISPATCH=1`,
+opt-in, #551–#556) is built, and its record lives in FR-15:
+- dev-host evidence on 2026-09-22 (`docker-compose.fr15-evidence.yml`, DEC-072, #751): one resume
+  crossed api → Redis → worker with the DLQ flat, and silent losses #5 and #6 were found and fixed;
+- six silent losses in all, every one at a process boundary.
+
+**What it lacks:** a production distributed stack running with the flag on, watched until
+`aindy_execution_dispatch_total{mode="async"}` moves while the DLQ stays flat, then soaked.
+
+**Prerequisite:** a worker that can boot. `distributed-worker` requires a configured,
+digest-pinned plugin sandbox (`validate_plugin_sandbox_profile_policy`). The stock compose files
+don't provide one; see the header of `docker-compose.yml`. Giving a worker container real sandbox
+capability (a docker socket or a nested runtime) is an infrastructure and security decision and
+needs its own review. The evidence topology's socket mount is an instrument, never a profile.
+
+**Rule carried over:** do not recommend distributed mode to an operator, and do not make the
+async path its default, until this has run. A green unit or soak suite is not a substitute, since
+every loss found so far was invisible in-process.
 

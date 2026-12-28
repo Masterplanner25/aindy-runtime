@@ -104,12 +104,12 @@ def async_heavy_execution_enabled() -> bool:
 #: duplicated, and concurrent resumes each obtain their own database session on live
 #: Postgres. Set ``AINDY_ASYNC_SCHEDULER_DISPATCH=0`` to restore the old behaviour.
 #:
-#: ★★ This reaches THREAD-MODE DEPLOYMENTS ONLY, and that is the honest scope, not a
-#: caveat. ``async_scheduler_dispatch_enabled()`` refuses ``EXECUTION_MODE=distributed``,
-#: which ``docker-compose.prod.yml`` sets — so on a prod overlay this constant is inert and
-#: the FR-15 starvation is UNCHANGED there. Fixing it for distributed needs the resume
-#: reconstructed from ``run_id`` instead of carried as a closure; that is a build, and it
-#: is what keeps FR-15 open.
+#: ★★ This reaches THREAD-MODE DEPLOYMENTS ONLY. Distributed mode does not inherit it: there
+#: the async path is an explicit opt-in, ``AINDY_ASYNC_SCHEDULER_DISPATCH=1`` (the resume
+#: travels as a reconstructible run_id + eu_type). *Updated 2026-12-27 (DEC-157):* every live
+#: deployment runs thread mode, so FR-15 is closed; the distributed half's production evidence is
+#: DISTRIBUTED-DISPATCH-EVIDENCE-1. (This comment used to say ``docker-compose.prod.yml`` makes
+#: production distributed; no running stack is, and that overlay's worker cannot boot as shipped.)
 _SCHEDULER_ASYNC_DISPATCH_DEFAULT = True
 
 
@@ -177,8 +177,9 @@ def async_scheduler_dispatch_enabled() -> bool:
     # ``waiting`` forever, and nothing retries it or records a failure — strictly worse
     # than the inline starvation FR-15 (a) exists to fix, which at least eventually runs.
     #
-    # ``docker-compose.prod.yml`` sets ``EXECUTION_MODE: distributed``, so this is the
-    # PRODUCTION shape, not an edge case. Fail closed here rather than trusting an
+    # ``docker-compose.prod.yml`` sets ``EXECUTION_MODE: distributed``, so this is a
+    # supported shape, not an edge case (no live stack ran it as of 2026-12-27; DEC-157).
+    # Fail closed here rather than trusting an
     # operator not to set the variable; a durable distributed resume needs the run
     # reconstructed from ``run_id`` (which ``flow_run_rehydration`` already knows how to
     # do) and that is a build, not a flag.
