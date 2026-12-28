@@ -52,7 +52,7 @@
 #
 # Making the worker bootable means giving its container real sandbox capability (a docker
 # socket, or a nested runtime) — an infrastructure and security decision, not a config tweak.
-# Tracked as FR-15's evidence blocker in TECH_DEBT.md.
+# Tracked as DISTRIBUTED-DISPATCH-EVIDENCE-1 in TECH_DEBT.md (FR-15 closed 2026-12-27, DEC-157).
 #
 # With metrics:
 #   docker compose --profile full --profile monitoring up -d

@@ -2803,3 +2803,18 @@ Every client built its SDK client with a placeholder key (`missing-openai-api-ke
 **Related Docs**
 - `AINDY/platform_layer/health_service.py` (`get_readiness_report`); `AINDY/kernel/resource_manager.py` (`quota_fail_closed_enabled`, `QUOTA_BACKEND_UNAVAILABLE`); `AINDY/core/execution_pipeline/pipeline.py`; `AINDY/kernel/condition_codes.py` (`ReadinessBlockerCode`); `tests/unit/test_dec156_readiness_and_quota.py`; `docs/operations/DEGRADED_MODE_MATRIX.md`; `TECH_DEBT.md` `DEGRADED-MATRIX-UNMET-1`
 
+### DEC-157
+**Status:** `accepted` (2026-12-27 — the owner: "yes", to closing FR-15 and splitting out the distributed evidence)
+
+**Decision — Close FR-15 as a defect: its fix (async scheduler dispatch) has been default-on in thread mode since 2026-09-01, and every live deployment runs thread mode. File the distributed half's missing production evidence as DISTRIBUTED-DISPATCH-EVIDENCE-1 (P2, deferred until a distributed deployment is planned), carrying the dev-host evidence (#751) and the sandbox-capable-worker prerequisite.**
+
+**Why**
+FR-15 stayed P0 for four months on the premise that production was distributed (`docker-compose.prod.yml` sets it). A read-only check of the app server on 2026-12-27 found the app's API in `EXECUTION_MODE=thread` with no worker container, Claw in thread mode, and `async_scheduler_dispatch_enabled()` returning True in the app. The remaining work, a production distributed run, waited on a deployment no one planned and on an unmade infrastructure decision, a sandbox-capable worker. A P0 that no running system has is not a P0. The entry's second remaining item, reconstruction-primary waits, had already been done (#558, #679, `core/resume_reconstruction.py`).
+
+**Declined:** keeping FR-15 open as P0 until a production distributed run. That run needs a decision to give a worker container real sandbox capability, which is its own review. Also declined: deleting the distributed record. It moves, with its "do not recommend distributed mode until it has run" rule.
+
+**Not settled:** the app's confirmation that its 177-second gap is gone on thread mode. Asked in the next app handoff.
+
+**Related Docs**
+- `TECH_DEBT.md` `FR-15`, `DISTRIBUTED-DISPATCH-EVIDENCE-1`; `AINDY/core/execution_dispatcher.py` (`async_scheduler_dispatch_enabled`); `AINDY/core/resume_reconstruction.py`; `docker-compose.yml` header; DEC-072
+

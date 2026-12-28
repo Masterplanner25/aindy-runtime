@@ -241,7 +241,7 @@ A soak assertion must not be stricter than the contract.
 
 ### Open — P0
 
-- **FR-15** — dispatch is serialised; DISTRIBUTED half opt-in (#551–#556). ★ 2026-09-22 evidence step (1) OBTAINED on the dev-host topology (`docker-compose.fr15-evidence.yml`, DEC-072 — socket mount, never a profile): a resume crossed api→Redis→worker, DLQ flat; found losses #5 (a FOLLOWER api queues a woken resume nothing drains → forwarded) and #6 (worker never opened its scheduler). Open for a production stack + reconstruction-primary waits. Do NOT close on the opt-in.
+_None open. FR-15 closed 2026-12-27 (DEC-157); its distributed evidence is DISTRIBUTED-DISPATCH-EVIDENCE-1 (P2)._
 
 ### Open — P1
 
@@ -265,6 +265,7 @@ A soak assertion must not be stricter than the contract.
 - **UI-BOOT-MODE-UNWIRED-1** — P3: the platform SPA mounts `SystemProvider skipBoot`, so `boot_mode` is always `"unknown"` and its runtime-only branches never run; the CI pin guards an unread field.
 - **NODUS-MEMORY-IMMEDIATE-1** — P3: guest `remember()` commits per call (a failed script keeps its nodes); the deferred-write path was never registered. Docs said deferred.
 - **RUNTIME-ONLY-UVICORN-1** — P3: `uvicorn AINDY.runtime_only:app` never sets `AINDY_BOOT_MODE`; from an apps checkout it boots the app profile. Only `aindy-runtime serve` selects runtime-only.
+- **DISTRIBUTED-DISPATCH-EVIDENCE-1** — P2, deferred: the distributed async dispatch (opt-in) has never run on a production stack; needs a sandbox-capable worker. Never recommend distributed mode until it has.
 - **SANDBOX-EVIDENCE-2** — argv fields report `requested_in_argv`, never `verified`; the live probe is the evidence (DEC-143). Limits stay a request.
 - **SANDBOX-LAUNCHER-1** — no `aindy-sandbox-vm` exists: strong tier and `hostile-third-party` unreachable. Deferred until untrusted plugins.
 - **EFFECT-PRECONDITION-1** — *(Aider)* an effect cannot name the world-version it expects. Record the external system's OWN version token; never reimplement.
@@ -334,6 +335,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - The CLAUDE.md debt registry indexes only what an agent needs before changing code: DEC-154
 - A provider with no API key is never called; the refusal is operational and stops the embedding sweep: DEC-155
 - `/ready` fails on a short syscall registry; opt-in fail-closed quota (`AINDY_QUOTA_FAIL_CLOSED`, 503): DEC-156
+- FR-15 closed for thread mode; distributed evidence split out (DISTRIBUTED-DISPATCH-EVIDENCE-1): DEC-157
 
 ### Standing rule — not an item
 
@@ -343,6 +345,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 
 ### Closed — kept as one line because the rule still bites
 
+- **FR-15** — CLOSED 2026-12-27 (DEC-157): fixed and default-on in thread mode (every live deployment). Six silent losses on the distributed path were all at a process boundary, invisible in-process; prove a cross-process path in separate processes.
 - **IDEM-13** — CLOSED 2026-12-07 (DEC-148): `AINDY_TOOL_IDEMPOTENCY_STRICT` default ON; the base tool gate `AINDY_TOOL_IDEMPOTENCY` stays OFF. A gate counter resets on a consumer restart, the ledger does not — reconcile across `StartedAt`.
 - **GUEST-CONFINE-2** — CLOSED 2026-12-07 (2.44.0, GHSA-prgh-7hg5-4x5w). Guest code handed to nodus's own `nodus_execute` (via `tool_call`) ran with nodus's CLI defaults, so the guest's three denials did not hold. A sandbox is every path that can run code, not the VM you built: test sibling evaluators, and read a sandbox advisory for its CLASS.
 - **EFFECT-OUTCOME-UNKNOWN-1** — CLOSED 2026-10-03 (#790–#793). Replay HOLDS `unknown`/`partial`, never re-runs; `AT_MOST_ONCE` refuses where `EXACTLY_ONCE` degrades; leaves `unknown` only via `POST /platform/effects/{id}/resolve`.

@@ -175,6 +175,10 @@ Breakage here is a real runtime release issue.
 FR-15 (P0, `TECH_DEBT.md`): dispatch is serialised, and the distributed fix is opt-in. Its first
 evidence step was obtained on a dev-host topology only (DEC-072); a production stack is still
 outstanding. This is the main reason the profile stays `supported with constraints`.
+*Updated 2026-12-27 (DEC-157):* FR-15 is closed. Its fix is on by default in thread mode, which
+every live deployment runs. The distributed evidence is now DISTRIBUTED-DISPATCH-EVIDENCE-1 (P2,
+deferred until a distributed deployment is planned). The profile stays `supported with
+constraints` for the same reason: no production stack has run it.
 
 ### What Invalidates Full Support
 - event bus unavailable while still claiming distributed resume
