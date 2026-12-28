@@ -873,6 +873,37 @@ def get_readiness_report() -> tuple[int, dict[str, Any]]:
     else:
         checks["worker"] = "not_required"
 
+    # DEC-156 (a) — a runtime whose syscall registration stopped part-way (Phase 8) used to answer
+    # 200 here; only /health/deep showed it.
+    try:
+        from AINDY.kernel.syscall_registry import SYSCALL_REGISTRY, SYSCALL_REGISTRY_MIN_COUNT
+
+        registered = len(SYSCALL_REGISTRY)
+        checks["syscall_registry_count"] = registered
+        checks["syscall_registry"] = "ok" if registered >= SYSCALL_REGISTRY_MIN_COUNT else "incomplete"
+    except Exception as exc:  # pragma: no cover - the registry is a plain dict
+        checks["syscall_registry"] = "incomplete"
+        checks["syscall_registry_detail"] = str(exc)
+    if checks["syscall_registry"] != "ok":
+        failures.append("syscall_registry")
+
+    # DEC-156 (b) — only when an operator opted into refusing admission: then a runtime that would
+    # refuse every execution must not report ready.
+    from AINDY.kernel.resource_manager import quota_fail_closed_enabled, quota_redis_configured
+
+    if quota_fail_closed_enabled() and quota_redis_configured():
+        try:
+            from AINDY.kernel.resource_manager import get_resource_manager
+
+            quota_ok = get_resource_manager().is_redis_mode()
+        except Exception:
+            quota_ok = False
+        checks["quota_backend"] = "ok" if quota_ok else "unavailable"
+        if not quota_ok:
+            failures.append("quota_backend")
+    else:
+        checks["quota_backend"] = "not_required"
+
     checks["plugin_hosts_overall_status"] = plugin_hosts.get("overall_status", "ok")
     if plugin_hosts.get("present") and plugin_hosts.get("overall_status") != "ok":
         failures.append("plugin_hosts")

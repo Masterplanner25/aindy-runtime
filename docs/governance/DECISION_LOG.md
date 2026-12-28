@@ -2790,3 +2790,16 @@ Every client built its SDK client with a placeholder key (`missing-openai-api-ke
 **Related Docs**
 - `AINDY/platform_layer/llm_client.py` (`LLMProviderNotConfiguredError`, `client_is_configured`, `is_provider_unconfigured`); the four `*_client.py` (`is_configured`, `_require_configured`); `AINDY/memory/embedding_providers.py`, `embedding_service.py`, `embedding_jobs.py`; `AINDY/platform_layer/external_call_service.py`; `tests/unit/test_provider_unconfigured.py`; DEC-151
 
+### DEC-156
+**Status:** `accepted` (2026-12-27 — the owner: "/ready yes it should fail — Quota Backend — yes and make it opt in")
+
+**Decision — (a) `/ready` fails with `syscall_registry` when fewer syscalls are registered than `SYSCALL_REGISTRY_MIN_COUNT`. (b) An opt-in fail-closed quota mode, `AINDY_QUOTA_FAIL_CLOSED` (default off). With it on and `REDIS_URL` set, an unreachable or unreadable quota Redis refuses admission with `QUOTA_BACKEND_UNAVAILABLE`, which the pipeline answers with HTTP 503, and `/ready` fails with `quota_backend`. Off, an outage falls back to per-process counting as before. With no `REDIS_URL`, per-process counting is the design and the switch changes nothing.**
+
+**Why**
+`DEGRADED_MODE_MATRIX.md` promised both and the runtime had neither (DEGRADED-MATRIX-UNMET-1). A runtime whose Phase 8 syscall registration stopped part-way answered `/ready` 200, and only `/health/deep` showed it. A quota-Redis outage silently let a tenant reach N x `MAX_CONCURRENT_PER_TENANT` across N API processes. The registry check had no reason to be optional: the check existed, and a broken boot should not take traffic. Refusing work during a quota outage changes what running deployments do, so it is opt-in.
+
+**Declined:** answering the quota refusal with 429 like a tenant at its limit, because that tells the client to back off and retry against the same instance. Also declined: making fail-closed the default. Also declined: applying it with no `REDIS_URL` configured, where there is no shared counter to lose.
+
+**Related Docs**
+- `AINDY/platform_layer/health_service.py` (`get_readiness_report`); `AINDY/kernel/resource_manager.py` (`quota_fail_closed_enabled`, `QUOTA_BACKEND_UNAVAILABLE`); `AINDY/core/execution_pipeline/pipeline.py`; `AINDY/kernel/condition_codes.py` (`ReadinessBlockerCode`); `tests/unit/test_dec156_readiness_and_quota.py`; `docs/operations/DEGRADED_MODE_MATRIX.md`; `TECH_DEBT.md` `DEGRADED-MATRIX-UNMET-1`
+

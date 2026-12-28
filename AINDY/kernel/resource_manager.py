@@ -120,6 +120,25 @@ def run_scoped_quota_enabled() -> bool:
     return str(os.getenv("AINDY_RUN_SCOPED_QUOTA", "")).strip().lower() not in ("0", "false", "no", "off")
 
 RESOURCE_LIMIT_EXCEEDED = "RESOURCE_LIMIT_EXCEEDED"
+#: DEC-156 (b) — the refusal reason when `AINDY_QUOTA_FAIL_CLOSED` is on and the configured quota
+#: Redis cannot be read. Distinct from RESOURCE_LIMIT_EXCEEDED: the tenant is not over a limit,
+#: the runtime cannot tell, so the pipeline answers 503 rather than 429.
+QUOTA_BACKEND_UNAVAILABLE = "QUOTA_BACKEND_UNAVAILABLE"
+
+
+def quota_fail_closed_enabled() -> bool:
+    """DEC-156 (b): refuse admission while the configured quota Redis is unreachable. Opt-in.
+
+    Off by default: every environment then falls back to per-process counting, as before, which
+    lets a tenant reach N x MAX_CONCURRENT_PER_TENANT across N processes during an outage. Read per
+    call, never cached at import.
+    """
+    return os.getenv("AINDY_QUOTA_FAIL_CLOSED", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def quota_redis_configured() -> bool:
+    """A quota Redis is configured. With none, per-process counting is the design, not a fallback."""
+    return bool(settings.REDIS_URL or os.getenv("REDIS_URL"))
 EU_KEY_TTL_SECONDS = 3600
 TENANT_KEY_TTL_SECONDS = 86400
 # QUOTA-ACCRUAL-ORPHAN-1 — how often the in-memory store looks for snapshots past
@@ -776,7 +795,12 @@ class ResourceManager:
             return True, None
 
         tid = str(tenant_id)
+        # DEC-156 (b): with the opt-in on and a quota Redis configured, an unreadable count is a
+        # refusal, not a fall back to this process's counter.
+        fail_closed = quota_fail_closed_enabled() and quota_redis_configured()
         redis_client = self._get_redis()
+        if redis_client is None and fail_closed:
+            return False, self._backend_unavailable_reason(tenant_id, eu_id, "unreachable")
         if redis_client is not None:
             key = self._concurrency_key(tid)
             try:
@@ -786,6 +810,8 @@ class ResourceManager:
                     "[resource_manager] Redis get failed, using local: %s",
                     exc,
                 )
+                if fail_closed:
+                    return False, self._backend_unavailable_reason(tenant_id, eu_id, "read failed")
                 with self._lock:
                     active = self._active_counts.get(tid, 0)
         else:
@@ -800,6 +826,15 @@ class ResourceManager:
             logger.warning("[ResourceManager] %s eu=%s", reason, eu_id)
             return False, reason
         return True, None
+
+    @staticmethod
+    def _backend_unavailable_reason(tenant_id: str, eu_id: str | None, what: str) -> str:
+        reason = (
+            f"{QUOTA_BACKEND_UNAVAILABLE}: quota Redis {what}; refusing admission for tenant "
+            f"{tenant_id!r} (AINDY_QUOTA_FAIL_CLOSED)"
+        )
+        logger.warning("[ResourceManager] %s eu=%s", reason, eu_id)
+        return reason
 
     def check_quota(self, eu_id: str) -> tuple[bool, str | None]:
         """Check per-execution quotas for an in-progress ExecutionUnit.

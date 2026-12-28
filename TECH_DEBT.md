@@ -18632,7 +18632,22 @@ sets are equal. Adding values is not a breaking change under the stability commi
 
 ## DEGRADED-MATRIX-UNMET-1 — two rows of `DEGRADED_MODE_MATRIX.md` describe readiness behaviour the runtime does not have 🟡 P3 (found 2026-12-27, verifying `DEGRADED_MODE_MATRIX.md`)
 
-**Status: OPEN.**
+**Status: CLOSED (2026-12-27, #1197, DEC-156).** The owner chose both halves:
+- **(a) Syscall registry:** `get_readiness_report()` adds `syscall_registry` (a new
+  `ReadinessBlockerCode`) when the registry is below `SYSCALL_REGISTRY_MIN_COUNT`.
+- **(b) Quota, opt-in:** `AINDY_QUOTA_FAIL_CLOSED` (default off, read per call). With it on and
+  `REDIS_URL` set, `ResourceManager.can_execute` refuses with `QUOTA_BACKEND_UNAVAILABLE` when the
+  quota Redis is unreachable or a read raises. The pipeline maps that refusal to **503**, not the
+  limit's 429, and `/ready` adds `quota_backend`. With no `REDIS_URL`, per-process counting is the
+  design and nothing changes.
+
+`tests/unit/test_dec156_readiness_and_quota.py` (10 tests, through `get_readiness_report`,
+`can_execute` and the real pipeline). Every behaviour test fails on the old code, and the controls
+for unchanged behaviour pass. Known edge: a Redis outage that begins between `can_execute` and
+`mark_started` still counts that one start locally. What remains: nothing. Unreleased until the
+next release.
+
+*The original finding follows.*
 
 `DEGRADED_MODE_MATRIX.md` calls itself an operational contract. Two of its rows are not met:
 

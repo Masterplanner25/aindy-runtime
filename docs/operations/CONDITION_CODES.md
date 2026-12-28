@@ -91,6 +91,8 @@ A non-empty `required_failures` means `status: "not_ready"` (HTTP 503).
 | `scheduler` | Background scheduler not running (when this instance is elected leader) |
 | `plugin_hosts` | Plugin host health check failed |
 | `plugin_sandbox_attestation` | Hostile third-party profile: sandbox attestation violations detected |
+| `syscall_registry` | *(added 2026-12-27, DEC-156 a; releases after 2.47.0)* Fewer syscalls registered than `SYSCALL_REGISTRY_MIN_COUNT`, so domain registration did not finish |
+| `quota_backend` | *(added 2026-12-27, DEC-156 b; releases after 2.47.0)* Only with `AINDY_QUOTA_FAIL_CLOSED` on and `REDIS_URL` set: the quota Redis is unreachable, so admission is being refused |
 | *(any RuntimeConditionCode)* | `unsafe_degraded` or `startup_fatal` condition is active |
 
 ---

@@ -69,6 +69,10 @@ class ReadinessBlockerCode(str, Enum):
     SCHEDULER = "scheduler"
     PLUGIN_HOSTS = "plugin_hosts"
     PLUGIN_SANDBOX_ATTESTATION = "plugin_sandbox_attestation"
+    # DEC-156 (a): fewer syscalls registered than SYSCALL_REGISTRY_MIN_COUNT.
+    SYSCALL_REGISTRY = "syscall_registry"
+    # DEC-156 (b): AINDY_QUOTA_FAIL_CLOSED is on and the configured quota Redis is unreachable.
+    QUOTA_BACKEND = "quota_backend"
 
 
 class SyscallResponseStatus(str, Enum):

@@ -492,6 +492,8 @@ _STABLE_READINESS_BLOCKER_CODES = [
     "scheduler",
     "plugin_hosts",
     "plugin_sandbox_attestation",
+    "syscall_registry",  # DEC-156 (a)
+    "quota_backend",  # DEC-156 (b), opt-in AINDY_QUOTA_FAIL_CLOSED
 ]
 
 _STABLE_CONDITION_CLASSIFICATIONS = [
