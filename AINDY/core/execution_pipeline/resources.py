@@ -81,6 +81,8 @@ def _safe_check_quota(self, ctx, started_event_id: str | None = None) -> bool:
         rm = get_resource_manager()
         ok, reason = rm.can_execute(str(ctx.user_id), eu_id)
         if not ok:
+            # DEC-156 (b) — the pipeline answers a backend refusal 503, a tenant at its limit 429.
+            ctx.metadata["quota_refusal_reason"] = reason
             self._safe_emit_event(
                 ctx,
                 event_type="execution.failed",

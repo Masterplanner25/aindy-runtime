@@ -141,6 +141,16 @@ class ExecutionPipeline:
             execution_ctx_token = self._safe_set_current_execution_context(ctx)
             self._safe_require_eu(ctx)
             if not self._safe_check_quota(ctx, started_event_id):
+                from AINDY.kernel.resource_manager import QUOTA_BACKEND_UNAVAILABLE
+
+                if str(ctx.metadata.get("quota_refusal_reason") or "").startswith(QUOTA_BACKEND_UNAVAILABLE):
+                    # DEC-156 (b): the tenant is not over a limit; the runtime cannot tell. A 429
+                    # would tell the client to back off and retry here; a 503 says go elsewhere.
+                    return ExecutionResult(
+                        success=False,
+                        error="Quota backend unavailable",
+                        metadata={**ctx.metadata, "status_code": 503, "detail": "Quota backend unavailable; admission refused (AINDY_QUOTA_FAIL_CLOSED)."},
+                    )
                 return ExecutionResult(
                     success=False,
                     error="Tenant concurrency limit exceeded",

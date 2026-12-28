@@ -333,6 +333,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - Agent rule: at a boundary it cannot resolve, stop and say so (AGENT_WORKING_RULES §8a): DEC-153
 - The CLAUDE.md debt registry indexes only what an agent needs before changing code: DEC-154
 - A provider with no API key is never called; the refusal is operational and stops the embedding sweep: DEC-155
+- `/ready` fails on a short syscall registry; opt-in fail-closed quota (`AINDY_QUOTA_FAIL_CLOSED`, 503): DEC-156
 
 ### Standing rule — not an item
 
