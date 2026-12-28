@@ -2813,7 +2813,7 @@ FR-15 stayed P0 for four months on the premise that production was distributed (
 
 **Declined:** keeping FR-15 open as P0 until a production distributed run. That run needs a decision to give a worker container real sandbox capability, which is its own review. Also declined: deleting the distributed record. It moves, with its "do not recommend distributed mode until it has run" rule.
 
-**Not settled:** the app's confirmation that its 177-second gap is gone on thread mode. Asked in the next app handoff.
+~~**Not settled:** the app's confirmation that its 177-second gap is gone on thread mode. Asked in the next app handoff.~~ *Settled 2026-12-28:* the app confirmed it in its #741. Every Genesis turn since thread mode finished within 10.7 s, against the 177 s gap.
 
 **Related Docs**
 - `TECH_DEBT.md` `FR-15`, `DISTRIBUTED-DISPATCH-EVIDENCE-1`; `AINDY/core/execution_dispatcher.py` (`async_scheduler_dispatch_enabled`); `AINDY/core/resume_reconstruction.py`; `docker-compose.yml` header; DEC-072

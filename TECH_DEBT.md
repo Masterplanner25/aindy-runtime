@@ -8425,7 +8425,11 @@ DISTRIBUTED-DISPATCH-EVIDENCE-1 (P2, deferred).**
   with the flag on. That claim is DISTRIBUTED-DISPATCH-EVIDENCE-1's, with the dev-host evidence
   (#751) and the sandbox prerequisite carried over. The "do not close on the opt-in" rule below
   still holds for *that* item; this closes the defect live deployments had.
-- **Open question:** the app filed this after a 177-second gap. Its confirmation that the gap is
+- **Confirmed by the app (2026-12-28, its #741, `docs/runtime/RUNTIME_2_49_0_UPGRADE.md`):** every
+  Genesis turn since thread mode became the default (10 turns, 2026-09-05 and 09-16) reached
+  `execution.started` within 10.4 s and finished within 10.7 s, against the defect's 177 s gap. The
+  original open question follows.
+- ~~**Open question:**~~ the app filed this after a 177-second gap. Its confirmation that the gap is
   gone on thread mode has never been recorded. It is asked in the next app handoff.
 
 *The record as it stood follows.*
@@ -17979,8 +17983,20 @@ retired symbols — `retry_policy.py`'s module docstring (`flow_engine.py`, `MAX
 
 ## API-CONTRACT-UNENFORCED-1 — the app imports 24 runtime modules the import contract does not list, and nothing checks 🟠 P2 (found 2026-12-25, verifying `PUBLIC_API_CONTRACT.md`)
 
-**Status: OPEN — half (1) done 2026-12-25 (DEC-152): 5 promoted to public, 19 listed transitional.**
-Remaining: half (2), the app-side guard. Ask for it in the next release's `APP_HANDOFF`.
+**Status: CLOSED (2026-12-28) — both halves done.** (1) 2026-12-25, DEC-152: 5 modules promoted to
+public, 19 listed transitional. (2) The app-side guard landed in the app's #739 (`373c2f6`, adopting
+2.48.0):
+- `tests/unit/test_runtime_public_api_imports.py` fails on any `AINDY.*` import on neither of
+  `PUBLIC_API_CONTRACT.md`'s lists;
+- `scripts/check_app_imports.py` runs in app CI (`app-ci.yml`); at 2.49.0 it reported 48 declared and
+  0 undeclared.
+
+Recorded in the app's `docs/runtime/RUNTIME_2_48_0_UPGRADE.md`.
+
+*The record as it stood follows.*
+
+**Status (until 2026-12-28): OPEN — half (1) done 2026-12-25 (DEC-152): 5 promoted to public, 19 listed
+transitional.** Remaining: half (2), the app-side guard. Ask for it in the next release's `APP_HANDOFF`.
 
 `PUBLIC_API_CONTRACT.md` calls itself the authoritative list of `AINDY.*` modules apps may
 import: 39 public, 38 transitional "to remove or replace". Measured against the app at `81c76c9`
@@ -18011,8 +18027,15 @@ handoff in `docs/upgrades/`, not a session message.
 
 ## ALEMBIC-TABLE-LIST-1 — the two hand-copied lists that keep the runtime's and the app's Alembic trees apart have drifted 🟡 P3 (found 2026-12-25, verifying `DB_OWNERSHIP_CONTRACT.md`)
 
-**Status: OPEN — runtime half DONE 2026-12-27; the app half remains.** Latent: no migration has
-been written wrong yet.
+**Status: CLOSED (2026-12-28) — both halves done.** The runtime half is #1191 (2026-12-27). The app
+half is the app's #739 (`373c2f6`): its `alembic/alembic/env.py` now sets
+`_RUNTIME_TABLES = set(runtime_owned_table_names())` from the public `AINDY.db.model_registry` (39
+tables), replacing its hand copy. Neither repo hand-copies the list any more.
+
+*The record as it stood follows.*
+
+**Status (until 2026-12-28): OPEN — runtime half DONE 2026-12-27; the app half remains.** Latent: no
+migration has been written wrong yet.
 
 **Runtime half (2026-12-27).** `AINDY.db.model_registry` (already a public module) gains two
 functions, derived from the mapper registry after walking every module under `AINDY.db.models`:
