@@ -18131,7 +18131,46 @@ current stable set, so a promotion shows up in review.
 
 ## EVENT-COMMIT-SIDE-EFFECT-1 — `emit_system_event` handed a request's session commits the handler's pending writes mid-request 🟡 P3 (found 2026-12-25, explaining FR-72's counts)
 
-**Status: OPEN.** Scope not yet measured.
+**Status: CLOSED (2026-12-27, #1202, DEC-158).**
+
+**Census (AST, 35 direct calls):** most never see a request session: workers, schedulers, the flow
+runner and recovery jobs use their own. Four modules already aliased `emit_system_event =
+queue_system_event` and were safe: `memory_capture_engine`, `flow_engine/shared`, `nodus_adapter`,
+`nodus_execution_service`. So did `auth_router`; the name-based census missed it until a test ran.
+The call sites that really committed the handler's session mid-request were `perform_external_call`
+(the confirmed planner case) and the generic path, such as a caller's `sys.v1.event.emit`.
+**Found while fixing:** on a failed emit, `emit_system_event` also called `rollback()` on the
+session it was given, which inside a request discarded the handler's pending writes. The
+pipeline's own post-handler flush went through the same path.
+
+**Change:**
+- **Inside a request, on the handler's own session:** an emit rides the handler's transaction (the
+  `queue_system_event` path). The pipeline sets a context flag around the handler call, so its own
+  before/after events are unchanged.
+- **No rollback of the request session:** `emit_system_event` never rolls back the pipeline's
+  session, in any phase; a failed emit is logged and the pipeline decides.
+- **`independent=True` for facts** already final outside the transaction:
+  - `external.call.*`: the call left the process;
+  - the five `auth.*` events: their services commit before the emit;
+  - `platform.secret_key.rotated`: the key ring changes in memory.
+
+  `emit_error_event(independent=True)` does the same for `error.external_call`, which is recorded
+  beside `external.call.failed`, so the pair survives together and FR-72's 25-vs-33 count mismatch
+  closes.
+
+  These events are written on a separate session against the caller's database (`db.get_bind()`),
+  so they survive a failed request and never touch the handler's session.
+
+`tests/unit/test_dec158_event_sessions.py` (9 tests, private engine, the real
+`execute_with_pipeline_sync`): a failing handler loses its write and its event; an emit doesn't
+commit mid-request; a failed emit leaves the handler's write intact; an independent event and a
+real `perform_external_call` record (and both failure records of a failed call) survive a failing handler; outside a request nothing changes;
+plus an AST guard on the ten fact events. The central tests fail on the old code. What remains:
+nothing. Unreleased until the next release.
+
+*The original finding follows.*
+
+**Status (until 2026-12-27): OPEN.** Scope not yet measured.
 
 `emit_system_event` → `_persist_system_event(commit=True)` calls `db.commit()` on whatever session it is given. Inside a
 request pipeline that is the handler's session, so the event commits every write the handler has pending, at that

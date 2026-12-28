@@ -2818,3 +2818,21 @@ FR-15 stayed P0 for four months on the premise that production was distributed (
 **Related Docs**
 - `TECH_DEBT.md` `FR-15`, `DISTRIBUTED-DISPATCH-EVIDENCE-1`; `AINDY/core/execution_dispatcher.py` (`async_scheduler_dispatch_enabled`); `AINDY/core/resume_reconstruction.py`; `docker-compose.yml` header; DEC-072
 
+### DEC-158
+**Status:** `accepted` (2026-12-27 — the owner: "go with your recs", after reviewing which events should survive a failed request)
+
+**Decision — An event emitted during a request pipeline's handler, on the handler's own session, rides the handler's transaction: it lands with the handler's writes and rolls back with a failure. `emit_system_event` never commits or rolls back the request session itself. An event recording a fact already final outside that transaction is emitted `independent=True`: it is written and committed on its own session against the same database, and survives a failed request. Those events are `external.call.*` with its `error.external_call` companion, the five `auth.*` events and `platform.secret_key.rotated`.**
+
+**Why**
+`emit_system_event(db=<request session>)` committed the handler's pending writes mid-request, so a later failure could not roll them back (EVENT-COMMIT-SIDE-EFFECT-1, the planner's external call). On a failed emit it rolled the request session back, discarding the handler's pending writes. Classifying the in-request emits by what each records showed two kinds:
+- **Events about the handler's own work** belong to its transaction.
+- **Events recording a fact that has already happened** belong in their own transaction: the outbound call left the process, the auth services commit before they emit, and key rotation changes memory that no rollback can undo. If they rode the transaction, a failed request would erase the audit record of something that happened.
+
+**Declined:**
+- Routing everything through the handler's transaction: that loses the external and security facts above.
+- Making every in-request event independent: an event about work that rolled back would then describe something that did not happen.
+- Using the process-default `SessionLocal` for independent events: the caller's database, from `db.get_bind()`, is the one the fact belongs in.
+
+**Related Docs**
+- `AINDY/core/system_event_service.py` (`emit_system_event`, `_is_handler_session`, `_is_pipeline_session`, `_emit_on_own_session`); `AINDY/platform_layer/trace_context.py` (`is_handler_active`); `AINDY/core/execution_pipeline/pipeline.py`; `tests/unit/test_dec158_event_sessions.py`; `TECH_DEBT.md` `EVENT-COMMIT-SIDE-EFFECT-1`; DEC-060, DEC-062
+

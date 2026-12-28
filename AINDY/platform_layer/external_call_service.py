@@ -108,6 +108,8 @@ def perform_external_call(
         extra=extra,
     )
     emit_system_event(
+        # DEC-158: records a fact already final outside this transaction.
+        independent=True,
         db=active_db,
         event_type="external.call.started",
         user_id=user_id,
@@ -130,6 +132,8 @@ def perform_external_call(
             extra=extra,
         )
         emit_system_event(
+            # DEC-158: records a fact already final outside this transaction.
+            independent=True,
             db=active_db,
             event_type="external.call.completed",
             user_id=user_id,
@@ -150,6 +154,8 @@ def perform_external_call(
             # outage's length became permanent rows (~3,000 an hour on the app's server).
             # `external.call.rejected` falls under the operational `external.call.*` class.
             emit_system_event(
+                # DEC-158: records a fact already final outside this transaction.
+                independent=True,
                 db=active_db,
                 event_type="external.call.rejected",
                 user_id=user_id,
@@ -178,6 +184,8 @@ def perform_external_call(
             extra=extra,
         )
         emit_system_event(
+            # DEC-158: records a fact already final outside this transaction.
+            independent=True,
             db=active_db,
             event_type="external.call.failed",
             user_id=user_id,
@@ -187,6 +195,8 @@ def perform_external_call(
         )
         emit_error_event(
             db=active_db,
+            # DEC-158: beside external.call.failed, so the two survive (or not) together.
+            independent=True,
             error_type="external_call",
             message=str(exc),
             user_id=user_id,

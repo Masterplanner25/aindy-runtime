@@ -593,6 +593,50 @@ def _notify_scheduler_of_event(
         logger.debug("[SystemEvent] publish_event skipped", exc_info=True)
 
 
+def _is_pipeline_session(db) -> bool:
+    """DEC-158: ``db`` is the running request pipeline's session (the handler's)."""
+    if db is None or not is_pipeline_active():
+        return False
+    from AINDY.platform_layer.trace_context import get_current_execution_context
+
+    ctx = get_current_execution_context()
+    return ctx is not None and ctx.metadata.get("db") is db
+
+
+def _is_handler_session(db) -> bool:
+    """DEC-158: ``db`` is the pipeline's session AND its handler is running right now."""
+    from AINDY.platform_layer.trace_context import is_handler_active
+
+    return is_handler_active() and _is_pipeline_session(db)
+
+
+def _emit_on_own_session(*, db=None, **kwargs: Any) -> uuid.UUID | None:
+    """DEC-158: write and commit an event in its own transaction, never the caller's.
+
+    The new session targets the caller's database (``db.get_bind()``), not the process default:
+    "independent" means a separate transaction on the same database. ``SessionLocal`` is the
+    fallback only when the caller gave no session.
+    """
+    from sqlalchemy.orm import Session as _Session
+
+    bind = None
+    if db is not None:
+        try:
+            bind = db.get_bind()
+        except Exception:  # noqa: BLE001 — fall back to the process default
+            bind = None
+    if bind is not None:
+        own = _Session(bind=bind, expire_on_commit=False)
+    else:
+        from AINDY.db import database
+
+        own = database.SessionLocal()
+    try:
+        return emit_system_event(db=own, **kwargs)
+    finally:
+        own.close()
+
+
 def emit_system_event(
     *,
     db,
@@ -605,8 +649,34 @@ def emit_system_event(
     payload: Optional[dict[str, Any]] = None,
     required: bool = False,
     skip_memory_capture: bool = False,
+    independent: bool = False,
 ) -> uuid.UUID | None:
-    """Durable system event emission; may raise when required=True."""
+    """Durable system event emission; may raise when required=True.
+
+    DEC-158 (EVENT-COMMIT-SIDE-EFFECT-1) — which session the row rides:
+    - ``independent=True``: the event records a fact that has already happened outside the
+      handler's transaction (an outbound call left the process; an auth service already committed
+      the change). It is written and committed on its OWN session, so it survives a failed request
+      and never commits or rolls back the caller's session.
+    - Otherwise, inside a request pipeline's handler and given the handler's own session: the row
+      rides the handler's transaction, exactly as ``queue_system_event`` does. It lands with the
+      handler's writes and rolls back with a failure. This used to commit the handler's pending
+      writes mid-request, and roll them back on a failed emit.
+    - Everywhere else (a worker, a scheduler, the pipeline's own events, an own session): unchanged.
+    """
+    if independent:
+        return _emit_on_own_session(
+            db=db,
+            event_type=event_type, user_id=user_id, trace_id=trace_id,
+            parent_event_id=parent_event_id, source=source, agent_id=agent_id,
+            payload=payload, required=required, skip_memory_capture=skip_memory_capture,
+        )
+    if _is_handler_session(db):
+        return queue_system_event(
+            db=db, event_type=event_type, user_id=user_id, trace_id=trace_id,
+            parent_event_id=parent_event_id, source=source, agent_id=agent_id,
+            payload=payload, required=required,
+        )
     if str(event_type).startswith("execution."):
         in_pipeline = is_pipeline_active()
         if not in_pipeline and not is_async_execution_active():
@@ -659,13 +729,21 @@ def emit_system_event(
         )
         return event_id
     except Exception as exc:
-        try:
-            db.rollback()
-        except Exception:
-            logger.exception(
-                "[SystemEvent] rollback failed after emit error for %s",
-                event_type,
+        if _is_pipeline_session(db):
+            # DEC-158: never roll back the request pipeline's session from here. It holds the
+            # handler's work, and the pipeline alone commits or rolls it back. This rollback used
+            # to discard the handler's pending writes whenever an event failed to persist.
+            logger.warning(
+                "[SystemEvent] %s not persisted; leaving the request session to the pipeline", event_type
             )
+        else:
+            try:
+                db.rollback()
+            except Exception:
+                logger.exception(
+                    "[SystemEvent] rollback failed after emit error for %s",
+                    event_type,
+                )
         logger.warning(
             "[SystemEvent] Failed to emit %s trace=%s user=%s: %s",
             event_type,
@@ -700,11 +778,28 @@ def emit_error_event(
     agent_id: str | uuid.UUID | None = None,
     payload: Optional[dict[str, Any]] = None,
     required: bool = False,
+    independent: bool = False,
 ) -> None:
     error_payload = {
         "message": message,
         **(payload or {}),
     }
+    if independent:
+        # DEC-158: an error about a fact already final outside the transaction (a failed outbound
+        # call) is recorded beside that fact, in its own transaction.
+        emit_system_event(
+            db=db,
+            event_type=f"error.{error_type}",
+            user_id=user_id,
+            trace_id=trace_id,
+            parent_event_id=parent_event_id,
+            source=source,
+            agent_id=agent_id,
+            payload=error_payload,
+            required=required,
+            independent=True,
+        )
+        return
     queue_system_event(
         db=db,
         event_type=f"error.{error_type}",
