@@ -546,6 +546,7 @@ def build_http_app(host: str = "127.0.0.1", path: str = "/mcp"):
         )
     routes: list = []
     middleware: list = []
+    cfg = None
     if oauth:
         # FR-66 phase 2 (DEC-129): this server is its own authorization server, for `path` only.
         cfg = mcp_oauth.build_config(path, resolve_allowlist())
@@ -554,6 +555,8 @@ def build_http_app(host: str = "127.0.0.1", path: str = "/mcp"):
     app = server.streamable_http_app(
         path=path, stateless=True, security_settings=security, routes=routes, middleware=middleware
     )
+    if cfg is not None:
+        mcp_oauth.require_token_on_endpoint(app, cfg)
     return app, mode
 
 

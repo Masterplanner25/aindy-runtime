@@ -265,6 +265,38 @@ def test_discovery_starts_from_a_401_on_the_mcp_endpoint(server):
         assert "S256" in metadata["code_challenge_methods_supported"]
 
 
+def test_the_token_check_holds_however_the_router_matched(factory, monkeypatch):
+    """The check sits on the endpoint, so a path the router maps there needs a token too."""
+    from AINDY.platform_layer import mcp_server
+
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    monkeypatch.setenv("AINDY_MCP_OAUTH", "on")
+    monkeypatch.setenv("AINDY_MCP_PUBLIC_URL", base)
+    monkeypatch.setenv("AINDY_MCP_SERVER_TOOLS", TOOL)
+    app, _ = mcp_server.build_http_app(host="127.0.0.1")
+    endpoint = next(r for r in app.routes if r.path == "/mcp")
+    endpoint.path_regex = re.compile(r"^/(mcp|alias)$")
+    with _Served(app, port), _http() as c:
+        assert c.post(f"{base}/nothing", json={}).status_code == 404  # control: only a match is gated
+        for path in ("/mcp", "/alias"):
+            refused = c.post(f"{base}{path}", json={})
+            assert refused.status_code == 401, path
+            assert "resource_metadata=" in refused.headers["www-authenticate"]
+
+
+def test_oauth_refuses_to_build_without_exactly_one_endpoint_to_guard():
+    from types import SimpleNamespace
+
+    from AINDY.platform_layer import mcp_oauth
+
+    cfg = SimpleNamespace(path="/mcp", resource="https://x.test/mcp")
+    route = SimpleNamespace(path="/mcp", app=object())
+    for routes in ([], [route, route]):
+        with pytest.raises(RuntimeError, match="expected one route"):
+            mcp_oauth.require_token_on_endpoint(SimpleNamespace(routes=routes), cfg)
+
+
 def test_the_whole_flow_ends_in_a_real_tool_call(server):
     tokens = _authorized(server)
 

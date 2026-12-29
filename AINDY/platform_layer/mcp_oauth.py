@@ -928,35 +928,38 @@ def _consent_routes(cfg: OAuthConfig) -> list:
 # ── wiring: the routes and middleware the streamable HTTP app takes ────────────────────────────
 
 
-class _BearerGate:
+def require_token_on_endpoint(app, cfg: OAuthConfig) -> None:
     """Require a valid MCP access token on the MCP endpoint only; the OAuth routes stay open.
 
     nodus-mcp's ``middleware`` wraps the whole app, and the SDK's ``RequireAuthMiddleware`` would
-    then refuse ``/authorize`` too, so it runs here for ``path`` alone. Its ``401`` carries the
+    then refuse ``/authorize`` too. So it wraps the endpoint's own route instead. It must not be a
+    middleware that compares ``scope["path"]``: which requests reach the endpoint is the router's
+    decision, and a second opinion about it can disagree. Its ``401`` carries the
     ``WWW-Authenticate`` header that points clients at the protected-resource metadata.
     """
+    from mcp.server.auth.middleware.bearer_auth import RequireAuthMiddleware
+    from mcp.server.auth.routes import build_resource_metadata_url
+    from pydantic import AnyHttpUrl
 
-    def __init__(self, app, path: str, resource_metadata_url):
-        from mcp.server.auth.middleware.bearer_auth import RequireAuthMiddleware
-
-        self.app = app
-        self.path = path
-        self.require = RequireAuthMiddleware(app, [], resource_metadata_url)
-
-    async def __call__(self, scope, receive, send):
-        if scope.get("type") == "http" and scope.get("path") == self.path:
-            await self.require(scope, receive, send)
-        else:
-            await self.app(scope, receive, send)
+    endpoints = [route for route in app.routes if getattr(route, "path", None) == cfg.path]
+    if len(endpoints) != 1:
+        raise RuntimeError(
+            f"[mcp-oauth] expected one route at {cfg.path!r} to require a token on, found {len(endpoints)}"
+        )
+    metadata_url = build_resource_metadata_url(AnyHttpUrl(cfg.resource))
+    endpoints[0].app = RequireAuthMiddleware(endpoints[0].app, [], metadata_url)
 
 
 def http_routes_and_middleware(cfg: OAuthConfig) -> tuple[list, list]:
-    """Everything the OAuth layer adds to the streamable HTTP app (FR-66 phase 2)."""
+    """The routes and middleware the OAuth layer adds to the streamable HTTP app (FR-66 phase 2).
+
+    The middleware only reads a token. ``require_token_on_endpoint`` is what refuses without one,
+    and the caller must apply it to the built app.
+    """
     import inspect
 
     from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend
     from mcp.server.auth.routes import (
-        build_resource_metadata_url,
         create_auth_routes,
         create_protected_resource_routes,
     )
@@ -988,7 +991,6 @@ def http_routes_and_middleware(cfg: OAuthConfig) -> tuple[list, list]:
         backend_kwargs["resource_server_url"] = resource
     middleware = [
         Middleware(AuthenticationMiddleware, backend=BearerAuthBackend(provider, **backend_kwargs)),
-        Middleware(_BearerGate, path=cfg.path, resource_metadata_url=build_resource_metadata_url(resource)),
     ]
     return routes, middleware
 
