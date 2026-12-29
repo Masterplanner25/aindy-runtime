@@ -4,6 +4,40 @@
 
 _Nothing yet._
 
+## 2.49.1 — 2026-12-29
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.49.1.md`.
+A security patch. No schema step (Alembic `0022`, contract `2026-11-09`, both unchanged). If you run the MCP server over
+HTTP, upgrade and restart it as well as the API; stop it if you cannot upgrade straight away.
+
+### Changed — dependency batch 2026-12-28, with four Starlette security fixes (#1207–#1215, #1216)
+
+**Upgrade promptly if any HTTP surface of the runtime is reachable from outside.** `starlette` 1.10.0 → 1.11.2 fixes
+four advisories published upstream on 2026-12-18 and 12-19:
+
+- GHSA-g2cf-gvmv-xqv6 / CVE-2026-155725 (high): denial of service through a client-chosen multipart charset.
+- GHSA-r9ph-x68w-rx5r / CVE-2026-155940 (medium): the router accepted a trailing newline in a request path.
+- GHSA-c375-xmjr-3hg8 / CVE-2026-156195 (medium): regex backtracking on routes with several parameters in one segment.
+  No route the runtime defines has that shape; an app's might.
+- GHSA-x93w-7jmp-whwp / CVE-2026-152758 (low): `StaticFiles` served NTFS alternate data streams on Windows.
+
+OSV returned none of them for 1.10.0 on 2026-12-28, so a green `pip-audit` on an earlier release does not mean it is
+unaffected. The runtime pins Starlette exactly: an existing release keeps 1.10.0 until it is upgraded.
+
+Behaviour that changes with it: multipart form text is always decoded as UTF-8 (latin-1 fallback), and a path ending in
+`%0A` is a 404.
+
+Also bumped, no security fix found in their notes: `idna` 3.22, `jiter` 0.21.0, `tqdm` 4.70.2,
+`prometheus-fastapi-instrumentator` 8.1.1; `vite` 8.4.6 and `@vitejs/plugin-react` 6.4.0 (platform UI build); `cc` 1.16.0
+and `uuid` 1.30.0 (native crate).
+
+### Changed — the MCP OAuth token check is attached to the endpoint, not to a path (#1217)
+
+With `AINDY_MCP_OAUTH` on, the bearer-token check ran in a middleware that compared the request path with the
+configured one, separately from the router. It now wraps the MCP endpoint's own route, so every request the router
+sends there needs a token. The server refuses to start if it can't find exactly one such route. Clients see no
+difference: same `401`, same `WWW-Authenticate`, and the OAuth routes stay open.
+
 ## 2.49.0 — 2026-12-27
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.49.0.md`.
