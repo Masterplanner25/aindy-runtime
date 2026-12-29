@@ -3108,3 +3108,31 @@ to `f8efc6f`'s. No Dependabot alert was open just before the tag.
 - The GitHub release is non-draft (04:04Z on 2026-12-28).
 - The tag is annotated.
 
+## Entry 077 — 2026-12-29
+
+**Trigger:** `v2.49.1` release tag (`sandbox-escape-linux.yml`, run `52448700328`).
+**Commit:** `b9a3dfa` (release PR #1218's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586`, unchanged from Entry 076.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 7.23s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `52448700328`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.49.0..v2.49.1` over `sandbox_runner.py`,
+`sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/`, `sandbox-escape-linux.yml` and `publish.yml` is empty.
+
+**Outside the boundary:** starlette 1.11.2 (#1216, four upstream advisories) and the MCP OAuth token check attached to
+the endpoint (#1217). Both act on HTTP serving, not on the container sandbox.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `b9a3dfa`'s.
+
+**Publish (run `52448700325`):**
+- The `production` environment gate was passed.
+- The wheel read back from PyPI (sha256 `c5764cdbe5839b9e…`) carries `Version: 2.49.1`, `Requires-Dist:
+  starlette==1.11.2`, `nodus-lang==6.7.0`, `pymongo==4.20.3`, `require_token_on_endpoint` and its call, the platform
+  SPA (24 files under `AINDY/platform/dist/`), and no `.nodus/` entry.
+- Boot Smoke on the published wheel installed on **attempt 1**.
+- The GitHub release is non-draft (04:32Z on 2026-12-29).
+- The tag is annotated.
