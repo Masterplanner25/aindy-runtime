@@ -159,3 +159,46 @@ def test_readonly_reads_but_never_writes(area, monkeypatch):
     wrote = _run(_write(inside / "w.txt"), spec)
     assert wrote.get("status") != "success", wrote
     assert not (inside / "w.txt").exists(), "a read-only guest wrote a file"
+
+
+# ── nodus's own run state (GHSA-jcm2-32jj-vqcq, fixed in nodus-lang 6.8.0) ────
+#
+# A forged run record or cache entry runs later with someone else's authority. Two bounds keep a
+# guest out of it: its `allowed_paths` (ours, the scratch directory) and nodus's refusal to let any
+# program write its state, whatever `allowed_paths` says. The first is what kept this runtime
+# unexposed below 6.8.0; the second is the one 6.8.0 repaired.
+
+
+@pytest.fixture
+def state_store(area, monkeypatch):
+    """A SQLite run store moved by its variable, with an ordinary name, inside `inside`."""
+    inside, _ = area
+    store = inside / "runs.db"
+    store.write_bytes(b"original")
+    monkeypatch.setenv("NODUS_WORKFLOW_STORE_PATH", str(store))
+    return store
+
+
+def test_the_default_guest_cannot_write_run_state_even_by_declaring_its_directory(area, state_store):
+    inside, _ = area
+    declared = {"visibility": {"filesystem": "scoped", "filesystem_roots": [str(inside)]}}
+    for env_spec in (None, declared):
+        result = _run(_write(state_store), env_spec)
+        assert result.get("status") == "failure", result
+        assert "sandbox" in str(result.get("error")), result
+        assert state_store.read_bytes() == b"original"
+
+
+def test_run_state_is_refused_even_inside_a_root_the_floor_allows(area, state_store, monkeypatch):
+    """Fails on nodus-lang 6.7.0: it protected `.nodus/` but not a store moved by this variable."""
+    inside, _ = area
+    monkeypatch.setattr(ee, "guest_floor", lambda: _floor_with_roots([str(inside)]))
+    spec = {"visibility": {"filesystem": "scoped", "filesystem_roots": [str(inside)]}}
+
+    control = _run(_write(inside / "beside.txt"), spec)
+    assert control.get("status") == "success", control
+
+    result = _run(_write(state_store), spec)
+    assert result.get("status") == "failure", result
+    assert "state directory" in str(result.get("error")), result
+    assert state_store.read_bytes() == b"original"
