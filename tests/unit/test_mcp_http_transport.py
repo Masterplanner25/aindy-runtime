@@ -270,4 +270,4 @@ def test_the_cli_offers_http_and_binds_it_to_loopback_by_default():
     import AINDY.runtime_only  # noqa: F401
 
     runtime_only = sys.modules["AINDY.runtime_only"]
-    assert runtime_only._MCP_DEFAULT_HOST == {"sse": "0.0.0.0", "http": "127.0.0.1"}
+    assert runtime_only._MCP_DEFAULT_HOST == {"sse": "127.0.0.1", "http": "127.0.0.1"}

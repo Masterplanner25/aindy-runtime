@@ -2414,7 +2414,7 @@ The multi-tenant hook resolved a platform key to its owner only, and each tool t
 ### DEC-127
 **Status:** `accepted` (2026-11-09 — chosen while building FR-66 phase 1; accepted by the owner the same day: "accept D-127")
 
-**Decision — `mcp-server --transport http` checks `Host` and `Origin` and fails closed. It binds `127.0.0.1` by default, where only loopback names are accepted. On any other bind it refuses to start unless `AINDY_MCP_SERVER_ALLOWED_HOSTS` lists the public host name(s); `AINDY_MCP_SERVER_ALLOWED_ORIGINS` lists browser origins, and a request with no `Origin` passes. SSE keeps its historical `0.0.0.0` default and no check.**
+**Decision — `mcp-server --transport http` checks `Host` and `Origin` and fails closed. It binds `127.0.0.1` by default, where only loopback names are accepted. On any other bind it refuses to start unless `AINDY_MCP_SERVER_ALLOWED_HOSTS` lists the public host name(s); `AINDY_MCP_SERVER_ALLOWED_ORIGINS` lists browser origins, and a request with no `Origin` passes. SSE keeps its historical `0.0.0.0` default and no check.** *(DEC-159 changes the SSE default to `127.0.0.1`, and DEC-160 adds the check to SSE.)*
 
 **Why**
 nodus-mcp 0.1.6's `streamable_http_app()` passes `security_settings` through, and with none it checks nothing (its own `run()` protects only a loopback bind). Behind a proxy the public name is not known to the process, so the only safe default without it is to refuse. Declined: starting unchecked with a warning (a log line is not a control), and changing SSE's defaults in the same PR (a behaviour change for existing deployments, not asked for).
@@ -2836,3 +2836,28 @@ FR-15 stayed P0 for four months on the premise that production was distributed (
 **Related Docs**
 - `AINDY/core/system_event_service.py` (`emit_system_event`, `_is_handler_session`, `_is_pipeline_session`, `_emit_on_own_session`); `AINDY/platform_layer/trace_context.py` (`is_handler_active`); `AINDY/core/execution_pipeline/pipeline.py`; `tests/unit/test_dec158_event_sessions.py`; `TECH_DEBT.md` `EVENT-COMMIT-SIDE-EFFECT-1`; DEC-060, DEC-062
 
+### DEC-159
+**Status:** `accepted` (2027-01-02 — chosen while building it; accepted by the owner the same day)
+
+**Decision — `mcp-server` refuses to start on a bind other than loopback unless every call carries its own credential: `AINDY_MCP_SERVER_MULTI_TENANT=true` over SSE or HTTP, or `AINDY_MCP_OAUTH=on` over HTTP. The single configured identity is served over stdio or on loopback only. SSE now binds `127.0.0.1` by default, as HTTP does. This replaces DEC-127's last clause, which kept SSE's `0.0.0.0` default.**
+
+**Why**
+In single-identity mode the server acts as one configured user and asks the caller for nothing, which suits one operator on one machine. On a network bind, the port is then the only boundary. HTTP's `Host` check does not authenticate anyone, because the caller writes that header, so both transports get the rule. A host is a network bind unless it is one of the known loopback names, so a mistake refuses instead of exposing.
+
+**Declined:** a warning in the log (not a control). Also declined: a switch that allows an unauthenticated network bind, for a server behind an operator's own authenticating proxy or in a container. Multi-tenant mode already covers both: the proxy or the client sends a platform key, which also limits the call to the key's scopes.
+
+**Related Docs**
+- `AINDY/platform_layer/mcp_server.py` (`_require_caller_authentication`); `AINDY/runtime_only.py` (`_MCP_DEFAULT_HOST`); `tests/unit/test_mcp_network_bind_auth.py`; `docs/runtime/MCP_INTEGRATION.md`; DEC-126, DEC-127, DEC-129
+
+### DEC-160
+**Status:** `accepted` (2027-01-02 — the owner: "yes", to adding the check to SSE before the next release)
+
+**Decision — `mcp-server --transport sse` runs the `Host` and `Origin` check HTTP already had (DEC-127), on both of its endpoints. On loopback, only loopback names are accepted unless `AINDY_MCP_SERVER_ALLOWED_HOSTS` and `AINDY_MCP_SERVER_ALLOWED_ORIGINS` say otherwise. On a network bind it runs when `AINDY_MCP_SERVER_ALLOWED_HOSTS` is set, and its absence does not stop SSE from starting.**
+
+**Why**
+A loopback bind keeps other machines out, but not a web page in a browser on the same machine. The `Host` and `Origin` headers are what tell those requests apart. nodus-mcp's `run_sse_app()` takes no security settings, so the runtime wraps the app with the SDK's own check instead of writing a second one.
+
+**Declined:** requiring `AINDY_MCP_SERVER_ALLOWED_HOSTS` for a network SSE bind, as HTTP does. DEC-159 already makes every call there carry a credential in a header, and requiring the list would stop working multi-tenant servers.
+
+**Related Docs**
+- `AINDY/platform_layer/mcp_server.py` (`_with_transport_security`, `http_security_settings`); `tests/unit/test_mcp_network_bind_auth.py`; `docs/runtime/MCP_INTEGRATION.md`; DEC-127, DEC-159
