@@ -97,7 +97,8 @@ carry capability checks, the effect ledger and quota accounting:
 
 When an API key or an MCP sign-in starts a script, each call the script makes is checked against those scopes,
 by the map `POST /platform/syscall` uses (`auth/api_key_auth.py::DISPATCH_CAPABILITY_SCOPES`). It applies to a
-script started by a script too.
+script started by a script too, and to one that waits, runs on a schedule or runs in a background job: the run, job or
+schedule keeps the scopes it was created with.
 
 | The script uses | The key needs |
 |---|---|

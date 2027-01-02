@@ -35,6 +35,9 @@ class JobLog(Base):
         nullable=False,
     )
     scheduled_for = Column(DateTime(timezone=True), nullable=True)
+    caller_limit = Column(JSON(none_as_null=True), nullable=True)
+    """DEC-161: the scopes of the credential that created this row (`auth/caller_limit.py`).
+    NULL means not limited, which is also what every row older than the column says."""
 
     @property
     def task_name(self) -> str | None:

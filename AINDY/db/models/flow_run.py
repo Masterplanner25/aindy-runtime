@@ -59,6 +59,9 @@ class FlowRun(Base):
     in-flight run the moment it deployed, which is exactly how a guard like this gets switched
     off within a week.
     """
+    caller_limit = Column(JSON(none_as_null=True), nullable=True)
+    """DEC-161: the scopes of the credential that created this row (`auth/caller_limit.py`).
+    NULL means not limited, which is also what every row older than the column says."""
     error_detail = Column(JSON, nullable=True)
     error_message = Column(Text, nullable=True)
     dead_letter_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

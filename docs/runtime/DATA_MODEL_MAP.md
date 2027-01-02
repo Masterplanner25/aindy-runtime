@@ -10,7 +10,7 @@ owner: "platform-team"
 > **Re-verified 2026-12-26** against `Base.metadata` (after importing
 > `AINDY.db.model_registry` and `AINDY.memory.memory_persistence`) and
 > `alembic/versions/`. Corrections are marked inline. The runtime owns **39** tables;
-> the Alembic head is `0022`. This doc no longer lists the migration chain, because
+> the Alembic head was `0022` (`0023` since 2027-01-02). This doc no longer lists the migration chain, because
 > its copy went stale.
 
 > **Scope (runtime/app split).** This document maps the **runtime-owned** data
@@ -322,7 +322,7 @@ monolith tree. It tracks state in `alembic_version_runtime` (not the monolith's
 `AINDY/db/schema_contract.py`.
 
 **Runtime Alembic chain** — the revisions are `alembic/versions/NNNN_*.py`; the head is
-`RUNTIME_ALEMBIC_HEAD_REVISION` in `AINDY/db/alembic_head.py` (`0022` on 2026-12-26).
+`RUNTIME_ALEMBIC_HEAD_REVISION` in `AINDY/db/alembic_head.py` (`0023` on 2027-01-02).
 *Corrected 2026-12-26:* this section listed the chain by hand and said the head was
 `0014`; eight revisions (`0015`–`0022`) had landed since. The list was removed rather
 than extended, as CLAUDE.md already did for the same reason. Read the directory, and
