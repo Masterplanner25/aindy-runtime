@@ -1640,27 +1640,31 @@ def execute_nodus_task_payload(
             site="nodus_execution",
         )
 
-        nodus_result = execute_nodus_runtime(
-            db=db,
-            user_id=normalized_user_id,
-            execution_unit_id=eu_id,
-            script=task_code,
-            memory_context=memory_context.formatted,
-            input_payload={
-                "task_name": task_name,
-                "memory_ids": memory_context.ids,
-                "allowed_operations": security_context["allowed_operations"],
-                "required_capabilities": security_context["required_capabilities"],
-                "restricted_operations": security_context["restricted_operations"],
-            },
-            state={
-                "memory_ids": memory_context.ids,
-                "allowed_operations": security_context["allowed_operations"],
-            },
-            allowed_operations=security_context["allowed_operations"],
-            adapter_cls=NodusRuntimeAdapter,
-            context_cls=NodusExecutionContext,
-        )
+        # DEC-162 — the declared operations hold in the worker, and in any script this one starts.
+        from AINDY.auth.caller_limit import caller_limit_scope, with_declared_operations
+
+        with caller_limit_scope(with_declared_operations(security_context["allowed_operations"])):
+            nodus_result = execute_nodus_runtime(
+                db=db,
+                user_id=normalized_user_id,
+                execution_unit_id=eu_id,
+                script=task_code,
+                memory_context=memory_context.formatted,
+                input_payload={
+                    "task_name": task_name,
+                    "memory_ids": memory_context.ids,
+                    "allowed_operations": security_context["allowed_operations"],
+                    "required_capabilities": security_context["required_capabilities"],
+                    "restricted_operations": security_context["restricted_operations"],
+                },
+                state={
+                    "memory_ids": memory_context.ids,
+                    "allowed_operations": security_context["allowed_operations"],
+                },
+                allowed_operations=security_context["allowed_operations"],
+                adapter_cls=NodusRuntimeAdapter,
+                context_cls=NodusExecutionContext,
+            )
         try:
             if _pre_eu is not None:
                 from AINDY.core.execution_unit_service import ExecutionUnitService
