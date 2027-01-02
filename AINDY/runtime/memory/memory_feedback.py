@@ -6,14 +6,23 @@ import uuid
 from sqlalchemy.exc import SQLAlchemyError
 
 from AINDY.memory.memory_persistence import MemoryNodeModel
+from AINDY.platform_layer.user_ids import parse_user_id
 
 logger = logging.getLogger(__name__)
 from AINDY.core.observability_events import emit_observability_event
 
 
 class MemoryFeedbackEngine:
-    def record_usage(self, memory_ids, success_score: float, db) -> None:
+    def record_usage(self, memory_ids, success_score: float, db, *, user_id) -> None:
+        """Record an outcome on ``user_id``'s own nodes; any other id is skipped.
+
+        ``user_id`` is required so a caller can't leave the owner out by accident. ``None`` means
+        trusted in-process code with no user. A value that does not parse matches nothing.
+        """
         if not memory_ids or not db:
+            return
+        owner = parse_user_id(user_id)
+        if owner is None and user_id is not None:
             return
 
         try:
@@ -28,6 +37,8 @@ class MemoryFeedbackEngine:
                 else:
                     node = db.query(MemoryNodeModel).get(node_uuid)
                 if not node:
+                    continue
+                if owner is not None and parse_user_id(node.user_id) != owner:
                     continue
 
                 node.usage_count = (node.usage_count or 0) + 1

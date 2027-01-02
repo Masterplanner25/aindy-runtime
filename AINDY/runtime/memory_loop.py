@@ -98,6 +98,7 @@ class ExecutionLoop:
                 memory_ids=context.ids if context else [],
                 success_score=success_score,
                 db=db,
+                user_id=normalized_user_id,
             )
             self.learning.update_after_execution(
                 memory_ids=context.ids if context else [],
