@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import Request
 
+from AINDY.auth.caller_limit import caller_limit_scope, limit_of_request
 from AINDY.core.execution_guard import mark_execution_pipeline_entered
 from AINDY.core.execution_pipeline import ExecutionContext, ExecutionPipeline
 from AINDY.core.response_adapter import adapt_response
@@ -51,7 +52,9 @@ async def execute_with_pipeline(
         active_request.state.execution_context = ctx
         mark_execution_pipeline_entered(active_request)
     pipeline = ExecutionPipeline()
-    result = await pipeline.run(ctx, handler)
+    # DEC-161 — work this request starts is held to the scopes of the key that made it.
+    with caller_limit_scope(limit_of_request(active_request)):
+        result = await pipeline.run(ctx, handler)
     if return_result:
         return result
     canonical = result.to_response()

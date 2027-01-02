@@ -235,7 +235,7 @@ def reset_branch_executor_for_tests() -> None:
 # ── Branch execution ─────────────────────────────────────────────────────────
 
 
-def _run_one_branch(node: str, state: dict, context: dict, execute: Callable) -> dict:
+def _run_one_branch(node: str, state: dict, context: dict, execute: Callable, limit=None) -> dict:
     """Execute one branch on its OWN database session.
 
     ★ The session is opened here and closed in `finally`, per branch. `RT-MEMTXN-LEAK-1`'s rule
@@ -245,7 +245,10 @@ def _run_one_branch(node: str, state: dict, context: dict, execute: Callable) ->
     ★ The branch receives a COPY of the context carrying its own `db`. Mutating the runner's
     context from a thread would be exactly the shared-state hazard §5 forbids, one level up from
     the session itself.
+
+    ``limit`` is the caller's limit (DEC-161), passed because a pool thread has its own context.
     """
+    from AINDY.auth.caller_limit import caller_limit_scope
     from AINDY.db.database import SessionLocal
 
     branch_db = SessionLocal()
@@ -254,7 +257,8 @@ def _run_one_branch(node: str, state: dict, context: dict, execute: Callable) ->
         branch_context["db"] = branch_db
         # State is READ by a branch and never written: branches return patches, and the runner
         # merges them centrally (§3c). A copy makes that structural rather than trusted.
-        result = execute(node, dict(state), branch_context)
+        with caller_limit_scope(limit):
+            result = execute(node, dict(state), branch_context)
         try:
             branch_db.commit()
         except Exception:
@@ -298,8 +302,11 @@ def run_fan_out_branches(
         # timing differs. See the module docstring on why the flag gates timing and not shape.
         return [_run_one_branch(node, state, context, execute) for node in targets]
 
+    from AINDY.auth.caller_limit import current_caller_limit
+
     pool = _branch_executor()
-    futures = [pool.submit(_run_one_branch, node, state, context, execute) for node in targets]
+    limit = current_caller_limit()
+    futures = [pool.submit(_run_one_branch, node, state, context, execute, limit) for node in targets]
     # `.result()` in submission order: this both preserves declaration order and re-raises
     # nothing, because `_run_one_branch` converts a branch failure into a reported result.
     return [f.result() for f in futures]

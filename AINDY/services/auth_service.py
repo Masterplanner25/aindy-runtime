@@ -25,6 +25,7 @@ from fastapi.security import (
     APIKeyHeader,
 )
 from sqlalchemy.orm import Session
+from starlette.requests import HTTPConnection
 
 from AINDY.config import settings
 from AINDY.db.database import get_db
@@ -529,6 +530,7 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials = Security(bearer_scheme),
     platform_key: str | None = Security(_platform_key_header),
     db: Session = Depends(get_db),
+    connection: HTTPConnection = None,  # type: ignore[assignment]  # FastAPI injects it
 ) -> dict:
     """
     FastAPI dependency for JWT-protected routes.
@@ -539,7 +541,12 @@ def get_current_user(
     """
     # Platform API key path — look up key by hash and return user dict
     if platform_key:
-        return _resolve_platform_key_as_user(platform_key, db)
+        principal = _resolve_platform_key_as_user(platform_key, db)
+        # DEC-161 — a script this request starts is held to the key's scopes.
+        from AINDY.auth.caller_limit import record_on_request
+
+        record_on_request(connection, principal)
+        return principal
 
     if settings.TEST_MODE:
         if credentials is None:
