@@ -10,6 +10,7 @@ from threading import Event, Lock, Semaphore
 from typing import Any, Callable
 from uuid import UUID
 
+from AINDY.auth.caller_limit import bind_recorded_limit, limit_to_record, reset_caller_limit
 from AINDY.config import settings
 from AINDY.db.database import SessionLocal
 from AINDY.db.models.job_log import JobLog
@@ -540,6 +541,7 @@ def _submit_async_job_inner(
             max_attempts=max_attempts,
             user_id=user_uuid,
             trace_id=log_id,
+            caller_limit=limit_to_record(),  # DEC-161 — `_execute_job_inline` binds it
         )
         db.add(log)
         db.commit()
@@ -747,6 +749,7 @@ def defer_async_job(
             user_id=user_uuid,
             trace_id=log_id,
             scheduled_for=datetime.now(timezone.utc) + timedelta(seconds=delay_seconds),
+            caller_limit=limit_to_record(),
         )
         db.add(log)
         db.commit()
@@ -1274,12 +1277,15 @@ def _execute_job_inline(db, log_id: str, task_name: str, payload: dict[str, Any]
         async_ctx_token = None
     parent_token = set_parent_event_id(_ensure_root_execution_event_id(db, str(log_id)))
     attempt_no = 0
+    limit_token = None
     try:
         log = db.query(JobLog).filter(JobLog.id == log_id).first()
         if not log:
             log = _legacy_log_from_fake_db(db, log_id)
         if not log:
             return
+        # DEC-161 — the limit the job was submitted under, on whatever thread or host runs it.
+        limit_token = bind_recorded_limit(getattr(log, "caller_limit", None))
 
         # ★ The attempt is numbered BEFORE anything can fail. `log.attempt_count += 1` used to
         #   come after the handler lookup, so an unregistered handler raised at attempt 0 —
@@ -1558,6 +1564,8 @@ def _execute_job_inline(db, log_id: str, task_name: str, payload: dict[str, Any]
         # the path that reached the handler; an early return (no JobLog, no handler) left
         # both set. Invisible in production (each job runs in a copy_context()), visible
         # the moment the unit sweep checked for leaks. LIFO with the inner resets above.
+        if limit_token is not None:
+            reset_caller_limit(limit_token)
         reset_parent_event_id(parent_token)
         reset_trace_id(trace_token)
 

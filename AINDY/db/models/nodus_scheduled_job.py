@@ -59,6 +59,10 @@ class NodusScheduledJob(Base):
     # "run_once" — dispatch ONE coalesced catch-up run at boot, then resume the schedule
     misfire_policy = Column(String(16), nullable=False, default="skip", server_default="skip")
 
+    # DEC-161: the scopes of the credential that created this schedule (`auth/caller_limit.py`).
+    # NULL means not limited, which is also what every row older than the column says.
+    caller_limit = Column(JSON(none_as_null=True), nullable=True)
+
     # Lifecycle
     is_active = Column(Boolean, nullable=False, default=True, index=True)
 

@@ -1,3 +1,4 @@
+from AINDY.auth.caller_limit import bind_recorded_limit, limit_to_record, reset_caller_limit
 from AINDY.core.retry_policy import classify_failure as _classify_failure
 from AINDY.runtime.flow_engine.runner_completion import (
     capture_flow_completion,
@@ -186,6 +187,7 @@ class PersistentFlowRunner:
             # start because that is the only moment the answer is unambiguous — by resume time
             # the registry may hold a different definition, which is the whole point.
             graph_signature=flow_topology_signature(self.flow),
+            caller_limit=limit_to_record(),  # DEC-161 — resume() binds it on every drive
         )
         self.db.add(run)
         self.db.commit()
@@ -415,6 +417,8 @@ class PersistentFlowRunner:
         # beside the run and state that are already kept here for the same reason.
         self._current_context = context
         self._root_event_id = root_event_id
+        # DEC-161 — the run's own limit, whoever is driving it now.
+        limit_token = bind_recorded_limit(getattr(run, "caller_limit", None))
 
         try:
             while True:
@@ -549,6 +553,7 @@ class PersistentFlowRunner:
                     return next_response
                 current_node = next_response
         finally:
+            reset_caller_limit(limit_token)
             reset_parent_event_id(parent_token)
             reset_trace_id(trace_token)
             deactivate_async_execution_context(async_token)

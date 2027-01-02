@@ -7,7 +7,9 @@ makes its own calls, from another process, so the scopes have to travel with the
   binds it for the handler; the MCP server binds it per call;
 * ``NodusRuntimeAdapter`` puts it in the worker payload, and the worker binds it again, so a script
   started by a script is held to it too;
-* the worker's host functions check it: ``sys()``, the memory functions and native events.
+* the worker's host functions check it: ``sys()``, the memory functions and native events;
+* a flow run, a background job and a schedule each record it in their ``caller_limit`` column, and
+  whatever picks the record up later binds what it says (`bind_recorded_limit`).
 
 No limit (``None``) means the work was not started by a scoped credential: a signed-in session, the
 single configured MCP identity, or trusted in-process code. Those are unchanged.
@@ -80,6 +82,25 @@ def caller_limit_scope(limit: Optional[CallerLimit]) -> Iterator[None]:
         yield
     finally:
         _current.reset(token)
+
+
+def limit_to_record() -> Optional[dict[str, Any]]:
+    """What a new flow run, job or schedule stores: the limit in force, or None."""
+    limit = _current.get()
+    return limit.to_payload() if limit is not None else None
+
+
+def bind_recorded_limit(raw: Any) -> contextvars.Token:
+    """Bind exactly what a record says, **including no limit**. Pair with `reset_caller_limit`.
+
+    Unlike `caller_limit_scope`, None replaces an enclosing limit: whoever wakes a parked run (an
+    event sent with a scoped key) must not lend it their limit, any more than their authority.
+    """
+    return _current.set(limit_from_payload(raw) if caller_limit_enabled() else None)
+
+
+def reset_caller_limit(token: contextvars.Token) -> None:
+    _current.reset(token)
 
 
 def record_on_request(connection: Any, principal: dict) -> None:

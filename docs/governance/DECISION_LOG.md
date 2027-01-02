@@ -2865,7 +2865,7 @@ A loopback bind keeps other machines out, but not a web page in a browser on the
 ### DEC-161
 **Status:** `accepted` (2027-01-02 — the owner: "yes i agree", to limiting scripts by the credential that started them, leaving sessions unlimited, and default on with an off switch)
 
-**Decision — A Nodus script started with an API key or an MCP grant is held to that credential's scopes, by the map `POST /platform/syscall` and the MCP server already use. It covers `sys()`, the memory functions, `memory_context` and native events, and any script the script starts. The limit is set where the credential is resolved, carried to the worker beside the script, and never read from flow state. A signed-in session, the single configured MCP identity and trusted in-process callers carry no limit and are unchanged. On by default; `AINDY_SCRIPT_CALLER_LIMIT=0` turns it off.**
+**Decision — A Nodus script started with an API key or an MCP grant is held to that credential's scopes, by the map `POST /platform/syscall` and the MCP server already use. It covers `sys()`, the memory functions, `memory_context` and native events, and any script the script starts. The limit is set where the credential is resolved, carried to the worker beside the script, recorded on the flow run, background job or schedule it creates, and never read from flow state. A record is run under exactly the limit it holds, whoever wakes it. A signed-in session, the single configured MCP identity and trusted in-process callers carry no limit and are unchanged. On by default; `AINDY_SCRIPT_CALLER_LIMIT=0` turns it off.**
 
 **Why**
 A script calls the runtime from another process, so the scopes checked at the route have to travel with it. Each check uses the capability the syscall declares, not one inferred from its name. Flow state is the caller's to write, so a limit kept there could be replaced by the caller.
@@ -2876,7 +2876,7 @@ A script calls the runtime from another process, so the scopes checked at the ro
 - Limiting sessions: a session is the account owner acting for themselves, and `POST /platform/syscall` already treats it so.
 - Counting first and enforcing later.
 
-**Consequences:** a key whose scripts use memory or events needs those scopes as well as `flow.execute`. An app syscall has no scope, so a script started with a key reaches one only with `platform.admin`. Watcher routes (`get_activity_caller`) set no limit: the caller supplies activity, not a script.
+**Consequences:** three nullable `caller_limit` columns (Alembic `0023`); NULL means not limited, so runs, jobs and schedules older than the column are unchanged. A key whose scripts use memory or events needs those scopes as well as `flow.execute`. An app syscall has no scope, so a script started with a key reaches one only with `platform.admin`. Watcher routes (`get_activity_caller`) set no limit: the caller supplies activity, not a script.
 
 **Related Docs**
-- `AINDY/auth/caller_limit.py`; `AINDY/services/auth_service.py` (`get_current_user`); `AINDY/core/execution_helper.py`; `AINDY/runtime/nodus_worker.py` (`_grant_under_caller_limit`); `AINDY/nodus/runtime/memory_bridge.py`; `tests/unit/test_script_caller_scopes.py`; `docs/runtime/NODUS_DEVELOPER_GUIDE.md` §1.2; DEC-099, DEC-112, DEC-126, DEC-130
+- `AINDY/auth/caller_limit.py`; `AINDY/services/auth_service.py` (`get_current_user`); `AINDY/core/execution_helper.py`; `AINDY/runtime/nodus_worker.py` (`_grant_under_caller_limit`); `AINDY/nodus/runtime/memory_bridge.py`; `tests/unit/test_script_caller_scopes.py`; `tests/unit/test_caller_limit_durable.py`; `docs/runtime/NODUS_DEVELOPER_GUIDE.md` §1.2; DEC-099, DEC-112, DEC-126, DEC-130

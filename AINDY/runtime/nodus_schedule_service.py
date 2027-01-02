@@ -38,6 +38,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
+from AINDY.auth.caller_limit import bind_recorded_limit, limit_to_record, reset_caller_limit
 from AINDY.db.models.job_log import JobLog
 
 logger = logging.getLogger(__name__)
@@ -129,16 +130,20 @@ def _run_scheduled_nodus_job(job_id: str) -> None:
         from AINDY.runtime.nodus_execution_service import run_nodus_script_via_flow
 
         user_id_str = str(job.user_id) if job.user_id else ""
-        result = run_nodus_script_via_flow(
-            script=job.script,
-            input_payload=dict(job.input_payload or {}),
-            error_policy=job.error_policy,
-            db=db,
-            user_id=user_id_str,
-            workflow_type="nodus_schedule",
-            trace_id=trace_id,
-            node_max_retries=job.max_retries,  # honour per-job retry config
-        )
+        limit_token = bind_recorded_limit(job.caller_limit)
+        try:
+            result = run_nodus_script_via_flow(
+                script=job.script,
+                input_payload=dict(job.input_payload or {}),
+                error_policy=job.error_policy,
+                db=db,
+                user_id=user_id_str,
+                workflow_type="nodus_schedule",
+                trace_id=trace_id,
+                node_max_retries=job.max_retries,  # honour per-job retry config
+            )
+        finally:
+            reset_caller_limit(limit_token)
         formatted_result = format_nodus_flow_result(result)
 
         # â”€â”€ 5. Record outcome â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -271,6 +276,7 @@ def create_nodus_scheduled_job(
         error_policy=error_policy,
         max_retries=max_retries,
         misfire_policy=_misfire,
+        caller_limit=limit_to_record(),  # DEC-161 — bound on every fire
         is_active=True,
     )
     db.add(job_row)
