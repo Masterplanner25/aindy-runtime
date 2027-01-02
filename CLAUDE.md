@@ -334,7 +334,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - FR-15 closed for thread mode; distributed evidence split out (DISTRIBUTED-DISPATCH-EVIDENCE-1): DEC-157
 - In-request events ride the handler's transaction; facts are `independent=True` (own session): DEC-158
 - An MCP server beyond loopback needs per-call credentials; SSE checks Host/Origin like HTTP: DEC-159 DEC-160
-- A script started by an API key or MCP grant is held to its scopes (`auth/caller_limit.py`): DEC-161
+- A script started by an API key or MCP grant is held to its scopes (`auth/caller_limit.py`), to its declared operations, and to reads in a simulation: DEC-161 DEC-162
 
 ### Standing rule — not an item
 

@@ -281,7 +281,10 @@ Added in Memory Bridge v5 Phase 6 (2026-03-21). Authentication: JWT Bearer (`Dep
 - Request body: `NodusTaskRequest {task_name, task_code, session_tags?, context?, allowed_operations?, execution_id?, capability_token?}`
 - Security model:
   - source validation blocks import, eval/exec, subprocess/system access, file access, and network primitives
-  - only explicitly allowed operations are registered into the runtime
+  - only the allowed operations may run (DEC-162). The worker refuses any other memory function, and holds
+    `sys("sys.v1.memory.*")` to the same list: a read needs a read operation in it, anything else a write operation.
+    A script this one starts is held to it too. *Corrected 2027-01-02:* this said the others are not registered; they
+    are registered, and refused when called
   - default operation set is read-only memory access
   - write-capable operations (`remember`, `record_outcome`, `share`) require a scoped capability token plus execution ID
 - Response includes:

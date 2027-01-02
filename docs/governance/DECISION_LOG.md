@@ -2880,3 +2880,16 @@ A script calls the runtime from another process, so the scopes checked at the ro
 
 **Related Docs**
 - `AINDY/auth/caller_limit.py`; `AINDY/services/auth_service.py` (`get_current_user`); `AINDY/core/execution_helper.py`; `AINDY/runtime/nodus_worker.py` (`_grant_under_caller_limit`); `AINDY/nodus/runtime/memory_bridge.py`; `tests/unit/test_script_caller_scopes.py`; `tests/unit/test_caller_limit_durable.py`; `docs/runtime/NODUS_DEVELOPER_GUIDE.md` §1.2; DEC-099, DEC-112, DEC-126, DEC-130
+
+### DEC-162
+**Status:** `accepted` (2027-01-02 — the owner agreed to both as the third part of DEC-161's work)
+
+**Decision — (a) A script's `allowed_operations` are enforced in the worker. A memory function outside the list is refused, and `sys("sys.v1.memory.*")` is held to it: a read needs a read operation in the list, anything else a write operation. Syscalls outside memory are not affected, because the list does not name them. (b) In a simulation, `sys()` runs only a syscall declared `read_only` (DEC-128), and the memory write functions are refused. Both are fields of DEC-161's `CallerLimit`, so a script the first one starts is held to them too. `AINDY_SCRIPT_CALLER_LIMIT=0` turns off (a), never (b).**
+
+**Why**
+`allowed_operations` was checked by searching the script's text for function names, which is a courtesy to the author rather than a boundary, and it never covered `sys()`. Simulation replaced only `call_tool`. Compiled agent plans, the only thing simulated today, use nothing else, so no simulation has made a change this way.
+
+**Declined:** refusing reads in a simulation, which would make a rehearsal less like the run and protects nothing. Also declined: removing the text search. It gives a clear 403 before anything runs.
+
+**Related Docs**
+- `AINDY/auth/caller_limit.py`; `AINDY/runtime/nodus_execution_service.py` (`execute_nodus_task_payload`); `AINDY/runtime/nodus_worker.py`; `AINDY/runtime/nodus_security.py`; `tests/unit/test_script_declared_limits.py`; `docs/runtime/MEMORY_BRIDGE_CONTRACT.md`; DEC-128, DEC-161

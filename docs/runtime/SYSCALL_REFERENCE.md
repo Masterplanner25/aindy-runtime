@@ -519,6 +519,9 @@ left unchanged (this is a preview, not an execution). A capability token is used
 the preview reflects real grants — the run's own token if present, otherwise a
 freshly minted preview token for the plan.
 
+Besides the shadowed tools, a simulation may only read (DEC-162): `sys()` runs a syscall declared `read_only`, and the
+memory write functions are refused.
+
 **Capability:** `agent.simulate`
 
 **Stability:** stable

@@ -234,14 +234,15 @@ def test_every_way_to_start_a_script_is_held_to_the_key(client, key, written, do
     assert written() == 1, response.text
 
 
-def test_the_memory_route_is_held_to_the_key(client, key, written, monkeypatch):
+def test_the_memory_route_is_held_to_the_key(client, key, monkeypatch):
+    """This route allows reads by default (`allowed_operations`), so it is tried with one."""
     monkeypatch.setattr("AINDY.core.execution_dispatcher.async_heavy_execution_enabled", lambda: False)
-    body = {"operation_name": "t", "operation_code": SYS_WRITE}
-    client.post("/memory/nodus/execute", json=body, headers=key("flow.execute"))
-    assert written() == 0
+    body = {"operation_name": "t", "operation_code": 'set_state("r", recall("x", [], 3))'}
+    refused = client.post("/memory/nodus/execute", json=body, headers=key("flow.execute"))
+    assert "recall() needs 'memory.read'" in refused.text.replace("\\", ""), refused.text
 
-    response = client.post("/memory/nodus/execute", json=body, headers=key("flow.execute", "memory.write"))
-    assert written() == 1, response.text
+    allowed = client.post("/memory/nodus/execute", json=body, headers=key("flow.execute", "memory.read"))
+    assert allowed.status_code == 200 and "Permission denied" not in allowed.text, allowed.text
 
 
 @pytest.mark.parametrize("scopes, count", [({"flow.execute"}, 0), ({"flow.execute", "memory.write"}, 1)])

@@ -8,6 +8,7 @@ makes its own calls, from another process, so the scopes have to travel with the
 * ``NodusRuntimeAdapter`` puts it in the worker payload, and the worker binds it again, so a script
   started by a script is held to it too;
 * the worker's host functions check it: ``sys()``, the memory functions and native events;
+* a request's ``allowed_operations`` and a simulation narrow it further (`CallerLimit`);
 * a flow run, a background job and a schedule each record it in their ``caller_limit`` column, and
   whatever picks the record up later binds what it says (`bind_recorded_limit`).
 
@@ -22,7 +23,7 @@ import contextlib
 import contextvars
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Iterator, Optional
 
 from AINDY.auth.api_key_auth import key_scopes_authorize
@@ -34,15 +35,40 @@ _REQUEST_ATTR = "caller_limit"
 
 @dataclass(frozen=True)
 class CallerLimit:
-    scopes: frozenset[str]
+    """What work may do. Each field narrows; the defaults of the last three narrow nothing."""
+
+    #: The credential's scopes. None: not started by a scoped credential.
+    scopes: Optional[frozenset[str]]
     #: An MCP OAuth grant: a scope naming the capability exactly also authorizes it (DEC-130).
     exact_capability: bool = False
+    #: The memory operations the request declared (``allowed_operations``). None: none declared.
+    operations: Optional[frozenset[str]] = None
+    #: A simulation: reads only.
+    read_only: bool = False
 
     def allows(self, capability: str | None) -> bool:
-        return key_scopes_authorize(capability, self.scopes, exact_capability=self.exact_capability)
+        if self.scopes is not None and not key_scopes_authorize(
+            capability, self.scopes, exact_capability=self.exact_capability
+        ):
+            return False
+        if self.operations is not None and str(capability or "").startswith("memory."):
+            return bool(self.operations & (_READ_OPERATIONS if capability == "memory.read" else _WRITE_OPERATIONS))
+        return True
 
     def to_payload(self) -> dict[str, Any]:
-        return {"scopes": sorted(self.scopes), "exact_capability": self.exact_capability}
+        return {
+            "scoped": self.scopes is not None,
+            "scopes": sorted(self.scopes or ()),
+            "exact_capability": self.exact_capability,
+            "operations": None if self.operations is None else sorted(self.operations),
+            "read_only": self.read_only,
+        }
+
+
+#: The `allowed_operations` vocabulary (`runtime/nodus_security.py::ALLOWED_OPERATION_CAPABILITIES`,
+#: pinned equal by a test; that module imports too much to be read from here).
+_READ_OPERATIONS = frozenset({"recall", "recall_tool", "suggest", "recall_from", "recall_all"})
+_WRITE_OPERATIONS = frozenset({"remember", "record_outcome", "share"})
 
 
 def caller_limit_enabled() -> bool:
@@ -56,7 +82,13 @@ def limit_from_payload(raw: Any) -> Optional[CallerLimit]:
     if raw is None:
         return None
     try:
-        return CallerLimit(frozenset(str(s) for s in raw["scopes"]), bool(raw.get("exact_capability")))
+        operations = raw["operations"]
+        return CallerLimit(
+            frozenset(str(s) for s in raw["scopes"]) if raw["scoped"] is not False else None,
+            bool(raw["exact_capability"]),
+            None if operations is None else frozenset(str(o) for o in operations),
+            bool(raw["read_only"]),
+        )
     except Exception:
         logger.error("[caller_limit] unreadable limit; allowing nothing")
         return CallerLimit(frozenset())
@@ -120,16 +152,38 @@ def limit_of_request(connection: Any) -> Optional[CallerLimit]:
     return limit if isinstance(limit, CallerLimit) else None
 
 
-def require_capability(capability: str, operation: str) -> None:
-    """Raise when the current limit does not allow ``capability``. For a worker host function with
-    no result envelope to refuse in; raising ends the script with this message."""
+def require_memory_operation(operation: str, capability: str) -> None:
+    """Raise when the limit in force refuses a memory function. They have no result envelope to
+    refuse in; raising ends the script with this message."""
     limit = _current.get()
-    if limit is not None and not limit.allows(capability):
-        raise PermissionError(refusal_message(capability, operation, limit))
+    if limit is None:
+        return
+    if limit.read_only and capability != "memory.read":
+        raise PermissionError(simulation_message(f"{operation}()"))
+    if not limit.allows(capability) or (limit.operations is not None and operation not in limit.operations):
+        raise PermissionError(refusal_message(capability, f"{operation}()", limit))
+
+
+def simulation_message(operation: str) -> str:
+    return f"Permission denied: {operation} was not run, because this is a simulation and it is not read-only"
 
 
 def refusal_message(capability: str | None, operation: str, limit: CallerLimit) -> str:
+    if limit.scopes is not None and not CallerLimit(limit.scopes, limit.exact_capability).allows(capability):
+        return (
+            f"Permission denied: {operation} needs '{capability}', which the scopes of the credential "
+            f"that started this script do not authorize (it holds {sorted(limit.scopes) or ['(none)']})"
+        )
     return (
-        f"Permission denied: {operation} needs '{capability}', which the scopes of the credential "
-        f"that started this script do not authorize (it holds {sorted(limit.scopes) or ['(none)']})"
+        f"Permission denied: {operation} is not among the allowed_operations this script was started "
+        f"with ({sorted(limit.operations or ())})"
     )
+
+
+def with_declared_operations(operations: list[str]) -> Optional[CallerLimit]:
+    """The limit in force, narrowed to a request's ``allowed_operations``."""
+    if not caller_limit_enabled():
+        return None
+    current = _current.get() or CallerLimit(None)
+    declared = frozenset(operations)
+    return replace(current, operations=declared if current.operations is None else declared & current.operations)

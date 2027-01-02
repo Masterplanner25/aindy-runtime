@@ -15,7 +15,7 @@ import logging
 import os
 from typing import Any, Optional
 
-from AINDY.auth.caller_limit import require_capability
+from AINDY.auth.caller_limit import require_memory_operation
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +148,7 @@ class AINDYMemoryBridge:
         limit: int = 3,
     ) -> list[dict]:
         """Retrieve memories by tag match and/or semantic query."""
-        require_capability("memory.read", "recall()")
+        require_memory_operation("recall", "memory.read")
         limit = max(1, min(int(limit if limit is not None else 3), _MAX_LIMIT))
         db = self._session()
         try:
@@ -179,7 +179,7 @@ class AINDYMemoryBridge:
         DUR-2c: dedup-gated under a continuation re-drive so a re-run replays the original
         node id (cached) instead of persisting a duplicate.
         """
-        require_capability("memory.write", "remember()")
+        require_memory_operation("remember", "memory.write")
         if not content or not isinstance(content, str):
             return None
 
@@ -215,7 +215,7 @@ class AINDYMemoryBridge:
         limit: int = 3,
     ) -> list[dict]:
         """Return suggestions from past successful outcomes."""
-        require_capability("memory.read", "get_suggestions()")
+        require_memory_operation("suggest", "memory.read")
         if not query:
             return []
         limit = max(1, min(int(limit if limit is not None else 3), _MAX_LIMIT))
@@ -246,7 +246,7 @@ class AINDYMemoryBridge:
         DUR-2c: dedup-gated under a continuation re-drive so a re-run doesn't double-apply
         the usage/score update.
         """
-        require_capability("memory.write", "record_outcome()")
+        require_memory_operation("record_outcome", "memory.write")
 
         def _do() -> None:
             db = self._session()
@@ -275,7 +275,7 @@ class AINDYMemoryBridge:
         Not dedup-gated (DUR-2c): setting an existing node's visibility to ``shared`` is
         naturally idempotent, so a continuation re-run is a harmless no-op.
         """
-        require_capability("memory.write", "share()")
+        require_memory_operation("share", "memory.write")
         db = self._session()
         try:
             from AINDY.db.dao.memory_node_dao import MemoryNodeDAO
@@ -308,7 +308,7 @@ class AINDYMemoryBridge:
 
         Called by the Nodus VM built-in recall_from(agent, query, tags, limit).
         """
-        require_capability("memory.read", "recall_from()")
+        require_memory_operation("recall_from", "memory.read")
         if not agent_namespace or not isinstance(agent_namespace, str):
             return []
         limit = max(1, min(int(limit if limit is not None else 3), _MAX_LIMIT))
@@ -348,7 +348,7 @@ class AINDYMemoryBridge:
 
         Called by the Nodus VM built-in recall_all(query, tags, limit).
         """
-        require_capability("memory.read", "recall_all_agents()")
+        require_memory_operation("recall_all", "memory.read")
         limit = max(1, min(int(limit if limit is not None else 5), _MAX_LIMIT))
         db = self._session()
         try:

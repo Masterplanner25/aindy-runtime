@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from dataclasses import replace
 from typing import Any, Optional
 
 # ★ This module had NO logger, and that is not an oversight to fix casually: the worker's
@@ -635,7 +636,7 @@ def dispatch_worker_syscall(name: str, payload: Any, *, user_id: str) -> Any:
 
 def _grant_under_caller_limit(name: str) -> tuple[dict[str, str], Optional[dict[str, Any]]]:
     """(keyword arguments for `dispatch_syscall`, refusal envelope or None) for one `sys()` call."""
-    from AINDY.auth.caller_limit import current_caller_limit, refusal_message
+    from AINDY.auth.caller_limit import current_caller_limit, refusal_message, simulation_message
     from AINDY.kernel.syscall_registry import SYSCALL_REGISTRY
 
     limit = current_caller_limit()
@@ -646,9 +647,13 @@ def _grant_under_caller_limit(name: str) -> tuple[dict[str, str], Optional[dict[
         # Unknown, or a version the dispatcher would rewrite to one that exists. Grant a
         # capability nothing declares, so the dispatcher answers and nothing unchecked runs.
         return {"capability": "caller_limit.unresolved"}, None
-    if limit.allows(entry.capability):
-        return {"capability": entry.capability}, None
-    message = refusal_message(entry.capability, name, limit)
+    if limit.read_only and not entry.read_only:
+        message = simulation_message(name)
+    elif limit.allows(entry.capability):
+        # With no scopes to hold the script to, the grant stays the inferred one, as unlimited.
+        return ({"capability": entry.capability} if limit.scopes is not None else {}), None
+    else:
+        message = refusal_message(entry.capability, name, limit)
     logger.warning("[nodus_worker] %s", message)
     return {}, {
         "status": "error",
@@ -793,9 +798,12 @@ def run_one(payload: dict[str, Any]) -> dict[str, Any]:
     # declaration-free (the parent's contextvar cannot cross into this process).
     durable_effects = bool(ctx.get("durable_effects"))
     # DEC-161 — the limit of the credential that started this work; None when it had none.
-    from AINDY.auth.caller_limit import caller_limit_scope, limit_from_payload
+    from AINDY.auth.caller_limit import CallerLimit, caller_limit_scope, limit_from_payload
 
     caller_limit = limit_from_payload(ctx.get("caller_limit"))
+    if simulate_mode:
+        # `call_tool` is shadowed below; everything else a dry run calls is held to reads.
+        caller_limit = replace(caller_limit or CallerLimit(None), read_only=True)
     simulated_effects: list[dict[str, Any]] = []
     # AGENT-HARDEN-4b — fake tool implementations (the simulated world).
     virtual_tools = ctx.get("virtual_tools")
