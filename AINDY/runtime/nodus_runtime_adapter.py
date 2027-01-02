@@ -232,11 +232,19 @@ class NodusRuntimeAdapter:
         if isinstance(context.state, dict):
             trace_id = str(context.state.get("trace_id") or "")
 
+        # DEC-161 — the limit of the credential that started this work, if it had one.
+        from AINDY.auth.caller_limit import current_caller_limit
+
+        limit = current_caller_limit()
+        memory_context = context.memory_context or {}
+        if limit is not None and not limit.allows("memory.read"):
+            memory_context = {}  # the script's automatic recall is a memory read too
+
         payload = json.dumps(
             {
                 "script": script,
                 "state": context.state or {},
-                "memory_context": context.memory_context or {},
+                "memory_context": memory_context,
                 "input_payload": context.input_payload or {},
                 "allowed_operations": list(context.allowed_operations or []),
                 "max_execution_ms": max_execution_ms,
@@ -246,6 +254,7 @@ class NodusRuntimeAdapter:
                     "execution_unit_id": str(context.execution_unit_id or ""),
                     "trace_id": trace_id or str(context.execution_unit_id or ""),
                     "filename": filename,
+                    "caller_limit": limit.to_payload() if limit is not None else None,
                     "run_id": str(context.run_id or context.execution_unit_id or ""),
                     "execution_token": context.execution_token,
                     "simulate": bool(context.simulate),

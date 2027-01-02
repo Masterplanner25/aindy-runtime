@@ -300,6 +300,7 @@ def _make_handler(syscall_name: str, configured_user_id: Optional[str], capabili
         from AINDY.kernel.syscall_dispatcher import dispatch_syscall
 
         from AINDY.auth.api_key_auth import key_scopes_authorize
+        from AINDY.auth.caller_limit import CallerLimit, caller_limit_enabled, caller_limit_scope
 
         user_id = _SESSION_IDENTITY.get() or configured_user_id
         if not user_id:
@@ -335,8 +336,12 @@ def _make_handler(syscall_name: str, configured_user_id: Optional[str], capabili
         # this every call minted a unit nothing cleared — one snapshot per tool call, with
         # no tenant, for the life of a stdio session. A refusal is returned in the same
         # envelope shape the dispatcher uses, so the MCP client sees one error contract.
+        # DEC-161 — a script this call starts (`flow.run`) is held to the same scopes.
+        limit = None
+        if scopes is not None and caller_limit_enabled():
+            limit = CallerLimit(frozenset(scopes), _SESSION_EXACT_CAPABILITY.get())
         try:
-            with get_resource_manager().owned_execution(str(user_id)) as eu_id:
+            with caller_limit_scope(limit), get_resource_manager().owned_execution(str(user_id)) as eu_id:
                 # db=None → the syscall handler opens/closes its own session.
                 return dispatch_syscall(
                     syscall_name,

@@ -618,14 +618,45 @@ def dispatch_worker_syscall(name: str, payload: Any, *, user_id: str) -> Any:
                 "syscall": name,
             }
         _ensure_tools_loaded()
+        # DEC-161 — checked after the app's syscalls are registered, against the capability the
+        # syscall DECLARES. Unlimited work keeps the grant inferred from the name.
+        grant, refusal = _grant_under_caller_limit(str(name))
+        if refusal is not None:
+            return refusal
         db = SessionLocal()
         try:
-            result = dispatch_syscall(name, call_payload, db=db, user_id=user_id)
+            result = dispatch_syscall(name, call_payload, db=db, user_id=user_id, **grant)
         finally:
             db.close()
         return _annotate_unknown_syscall(result)
     except Exception as exc:
         return {"status": "error", "error": str(exc), "data": None, "syscall": name}
+
+
+def _grant_under_caller_limit(name: str) -> tuple[dict[str, str], Optional[dict[str, Any]]]:
+    """(keyword arguments for `dispatch_syscall`, refusal envelope or None) for one `sys()` call."""
+    from AINDY.auth.caller_limit import current_caller_limit, refusal_message
+    from AINDY.kernel.syscall_registry import SYSCALL_REGISTRY
+
+    limit = current_caller_limit()
+    if limit is None:
+        return {}, None
+    entry = SYSCALL_REGISTRY.get(name)
+    if entry is None:
+        # Unknown, or a version the dispatcher would rewrite to one that exists. Grant a
+        # capability nothing declares, so the dispatcher answers and nothing unchecked runs.
+        return {"capability": "caller_limit.unresolved"}, None
+    if limit.allows(entry.capability):
+        return {"capability": entry.capability}, None
+    message = refusal_message(entry.capability, name, limit)
+    logger.warning("[nodus_worker] %s", message)
+    return {}, {
+        "status": "error",
+        "error": message,
+        "failure_class": "permission",
+        "data": None,
+        "syscall": name,
+    }
 
 
 def _annotate_unknown_syscall(result: Any) -> Any:
@@ -761,6 +792,10 @@ def run_one(payload: dict[str, Any]) -> dict[str, Any]:
     # set, wrap run_source so the in-subprocess sys()/call_tool() effect gates dedup
     # declaration-free (the parent's contextvar cannot cross into this process).
     durable_effects = bool(ctx.get("durable_effects"))
+    # DEC-161 — the limit of the credential that started this work; None when it had none.
+    from AINDY.auth.caller_limit import caller_limit_scope, limit_from_payload
+
+    caller_limit = limit_from_payload(ctx.get("caller_limit"))
     simulated_effects: list[dict[str, Any]] = []
     # AGENT-HARDEN-4b — fake tool implementations (the simulated world).
     virtual_tools = ctx.get("virtual_tools")
@@ -1046,6 +1081,12 @@ def run_one(payload: dict[str, Any]) -> dict[str, Any]:
         vm = runtime._get_active_vm()
         if vm is None:
             return []
+        # DEC-161 — the parent records these as the user's system events. A script's own
+        # `emit()` looks the same as nodus's workflow events here, and nodus does not allow
+        # overriding it, so without the scope none are reported.
+        if caller_limit is not None and not caller_limit.allows("event.emit"):
+            logger.info("[nodus_worker] native events not reported: no event.emit scope")
+            return []
         return [
             {
                 "type": e.type,
@@ -1129,7 +1170,7 @@ def run_one(payload: dict[str, Any]) -> dict[str, Any]:
     _args_ledger = None
     _negotiation_tally: Optional[dict[str, int]] = None
     _agent_run_id = tool_run_id if tool_run_id and tool_run_id != execution_unit_id else None
-    with llm_usage_deferral_scope() as _llm_ledger, args_validation_deferral_scope() as _args_ledger, negotiation_tally_scope() as _negotiation_tally, llm_attribution_scope(
+    with caller_limit_scope(caller_limit), llm_usage_deferral_scope() as _llm_ledger, args_validation_deferral_scope() as _args_ledger, negotiation_tally_scope() as _negotiation_tally, llm_attribution_scope(
         tenant_id=user_id or None, run_id=_agent_run_id
     ), _durable_cm, _unit_cm, contextlib.redirect_stdout(stdout_buffer), contextlib.redirect_stderr(stdout_buffer):
         try:

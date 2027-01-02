@@ -93,6 +93,31 @@ carry capability checks, the effect ledger and quota accounting:
 
 ---
 
+### 1.2 A script started with an API key holds the key's scopes (DEC-161)
+
+When an API key or an MCP sign-in starts a script, each call the script makes is checked against those scopes,
+by the map `POST /platform/syscall` uses (`auth/api_key_auth.py::DISPATCH_CAPABILITY_SCOPES`). It applies to a
+script started by a script too.
+
+| The script uses | The key needs |
+|---|---|
+| `sys("sys.v1.memory.read" / "search" / "list" / …)`, `recall`, `recall_from`, `recall_all`, `suggest`, `memory_context` | `memory.read` or `memory.write` |
+| `sys("sys.v1.memory.write")`, `remember`, `record_outcome`, `share` | `memory.write` |
+| `sys("sys.v1.memory.delete")` | `memory.delete` |
+| `sys("sys.v1.event.emit")`, `emit` | `event.emit` |
+| `sys("sys.v1.execution.get")` | `execution.read` |
+| `sys("sys.v1.flow.run")` | `flow.execute` |
+| Any other syscall, including an app's own | `platform.admin` |
+
+- **`sys(...)`** answers a refusal with an error envelope, `failure_class: permission`.
+- **A memory function** ends the script with a `Permission denied` error that names the scope.
+- **`memory_context`** is empty without the scope.
+- **`emit`** still runs, but without `event.emit` none of the run's native events are recorded, nodus's own workflow
+  events included.
+
+A signed-in session's scripts, and workflows an app starts itself, are not limited. `AINDY_SCRIPT_CALLER_LIMIT=0`
+turns the check off.
+
 ## 2. Injected globals
 
 Every script receives the following read-only globals from the flow context. Access them
