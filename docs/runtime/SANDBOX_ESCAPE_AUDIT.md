@@ -3136,3 +3136,32 @@ to `b9a3dfa`'s.
 - Boot Smoke on the published wheel installed on **attempt 1**.
 - The GitHub release is non-draft (04:32Z on 2026-12-29).
 - The tag is annotated.
+
+## Entry 078 — 2027-01-02
+
+**Trigger:** `v2.49.2` release tag (`sandbox-escape-linux.yml`, run `53252653836`).
+**Commit:** `38282e3` (release PR #1222's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586`, unchanged from Entry 077.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 6.80s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `53252653836`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.49.1..v2.49.2` over `sandbox_runner.py`,
+`sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/`, `sandbox-escape-linux.yml` and `publish.yml` is empty.
+
+**Outside the boundary:** nodus-lang 6.8.0 (#1220) and the memory owner checks (#1221). Neither changes the container
+sandbox, and this suite does not exercise either one.
+
+**Schema:** no migration (Alembic `0022`, contract `2026-11-09`), so the `Upgrade Path Guard` passed trivially and its
+negative control carried the meaning. All 12 required checks passed on the release PR's head, whose tree is identical
+to `38282e3`'s.
+
+**Publish (run `53252654017`):**
+- The `production` environment gate was passed after this suite had finished (suite 05:13Z, PyPI upload 05:23Z).
+- The wheel read back from PyPI (sha256 `d12b516ed0076b52…`) is version 2.49.2 with `Requires-Dist:
+  nodus-lang==6.8.0`. All 375 of its Python files match the tag. It carries the platform SPA (24 files under
+  `AINDY/platform/dist/`) and no `.nodus/` entry.
+- Boot Smoke on the published wheel installed on **attempt 1**.
+- The GitHub release is non-draft (05:25Z on 2027-01-02).
+- The tag is annotated.
