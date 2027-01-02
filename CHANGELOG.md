@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+## 2.50.0 — 2027-01-02
+
+**Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.50.0.md`.
+
+1. **Schema step: Alembic `0023`** (contract `2027-01-02`). Three nullable columns. Run `aindy-runtime bootstrap-schema
+   --reconcile`, or `alembic upgrade head`, before starting this version.
+2. **API keys that run Nodus scripts** need a scope for what the scripts do, not only `flow.execute` (#1225).
+3. **An MCP server on a network bind** needs callers to authenticate, and SSE binds loopback by default (#1224).
+4. **nodus-lang 6.9.0 is a security release** (#1228). Upgrade promptly if you run scripts you did not write.
+
+### Changed — an MCP server reachable from the network needs callers to authenticate, and SSE checks `Host` (DEC-159, DEC-160, #1224)
+
+- **Check before upgrading if you run `aindy-runtime mcp-server --transport sse` or `http`.** On any `--host` other
+  than loopback it now refuses to start unless `AINDY_MCP_SERVER_MULTI_TENANT=true`, or `AINDY_MCP_OAUTH=on` over HTTP.
+  In multi-tenant mode each call sends `X-Platform-Key` or `Authorization: Bearer`.
+- **SSE now binds `127.0.0.1` by default**, as HTTP already did. It bound `0.0.0.0`. To keep serving the network, pass
+  `--host 0.0.0.0` with multi-tenant mode on.
+- **SSE now checks `Host` and `Origin`**, as HTTP does. On loopback it accepts loopback names only. If a local proxy
+  forwards a public name to it, list that name in `AINDY_MCP_SERVER_ALLOWED_HOSTS`.
+- Why: with `AINDY_MCP_SERVER_USER_ID` alone, every call acts as that one user and the caller is asked for nothing. That
+  suits one operator on one machine, not a network port. The HTTP `Host` check does not identify a caller. A loopback
+  bind keeps out other machines but not a web page open on the same one, which is what SSE's new check is for.
+- Unchanged: stdio, OAuth, and local clients that connect to a loopback name.
+
+### Changed — a Nodus script started with an API key is held to the key's scopes (DEC-161, #1225)
+
+- **Check your API keys before upgrading if they run Nodus scripts.** A key needs a scope for what its scripts do, as
+  well as `flow.execute`: `memory.read` or `memory.write` for memory, `event.emit` for events, `execution.read` for
+  execution reads. Anything no scope names, such as `job.submit`, `agent.*` or an app's own syscall, needs
+  `platform.admin`. The same applies to scripts started through an MCP sign-in.
+- A refused `sys(...)` call returns an error envelope with `failure_class: permission`. A refused memory function ends
+  the script with an error that names the missing scope.
+- Why: the scopes were checked at the route and did not reach the worker process where the script makes its calls.
+- `AINDY_SCRIPT_CALLER_LIMIT=0` turns the check off while you update keys.
+- Unchanged: scripts run from a signed-in session, and workflows an app starts itself.
+
+### Added — a run, job or schedule keeps the scopes it was created with (DEC-161, #1226)
+
+- **Migration: Alembic `0023`** adds a nullable `caller_limit` JSON column to `flow_runs`, `job_logs` and
+  `nodus_scheduled_jobs`. Schema contract `2027-01-02`. Run `alembic upgrade head` before starting this version.
+- A script that waits and resumes, runs on a schedule, or runs in a background job is held to the scopes of the key that
+  created it (#1225). It runs under exactly what its record says, whoever wakes it.
+- **Existing runs, jobs and schedules are not limited:** they have no recorded scopes. Recreate a schedule to give it
+  its key's scopes.
+
+### Changed — `allowed_operations` is enforced while a script runs, and a simulation only reads (DEC-162, #1227)
+
+- `POST /memory/nodus/execute` holds the script to its `allowed_operations` in the worker. The default is reads only,
+  and that now covers `sys("sys.v1.memory.write")` and any script it starts. To write, declare a write operation with a
+  capability token, as `remember` already needed. It was a search of the script's text for function names.
+- In a simulated agent run, `sys()` runs only syscalls declared `read_only`, and the memory write functions are refused.
+  Only tools were simulated. Compiled agent plans use tools alone, so existing simulations are unchanged.
+
+### Changed — nodus-lang 6.8.0 → 6.9.0 (#1228)
+
+- **An upstream security release (GHSA-wrxh-g24r-p8xc, high). Upgrade promptly if you run Nodus scripts you did not
+  write.** Four limits on a confined program could be passed by another path.
+- An import is resolved inside the calling program's import root, whatever `filename` a script passes to the
+  `nodus_execute`, `nodus_check` and `nodus_dis` tools.
+- The limits on commands and hosts are stricter too. They apply where subprocess or network access is granted; the
+  runtime grants a script neither.
+
+
 ## 2.49.2 — 2027-01-02
 
 **Operator notes — read before upgrading.** Handoff: `docs/upgrades/APP_HANDOFF_v2.49.2.md`.
