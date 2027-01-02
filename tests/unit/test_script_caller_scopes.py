@@ -48,12 +48,15 @@ def in_process_worker(monkeypatch, tmp_path):
 
 @pytest.fixture
 def client(runtime_only_app, db_session_factory, in_process_worker, monkeypatch):
-    from sqlalchemy import JSON
+    from sqlalchemy import JSON, inspect
 
     from AINDY.db.models.api_key import PlatformAPIKey
     from AINDY.db.models.user import User
 
     monkeypatch.setattr(PlatformAPIKey.__table__.c.scopes, "type", JSON())
+    # The ORM caches each class's INSERT on its mapper, for the whole process. One an earlier test
+    # compiled keeps the ARRAY type and ignores the patch above, so use an empty cache here.
+    monkeypatch.setattr(inspect(PlatformAPIKey), "_compiled_cache", {})
     db = db_session_factory()
     db.add(User(id=ALICE, email="alice-161@example.test", hashed_password="x"))
     db.commit()
