@@ -3165,3 +3165,35 @@ to `38282e3`'s.
 - Boot Smoke on the published wheel installed on **attempt 1**.
 - The GitHub release is non-draft (05:25Z on 2027-01-02).
 - The tag is annotated.
+
+## Entry 079 — 2027-01-02
+
+**Trigger:** `v2.50.0` release tag (`sandbox-escape-linux.yml`, run `53279467945`).
+**Commit:** `e821ea9` (release PR #1229's merge commit).
+**Platform:** GitHub `ubuntu-latest`, native Linux containers backend.
+**Image:** `python:3.11-alpine` (`SANDBOX_ESCAPE_IMAGE`), digest
+`sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586`, unchanged from Entry 078.
+**Summary:** 17 / 17 PASS — 0 FAIL — 0 SKIP (`17 passed, 3 warnings in 5.07s`)
+**Artifact:** `linux-sandbox-escape-results` (`sandbox_escape_results.json`, run `53279467945`).
+
+**Nothing inside the certified boundary moved.** `git diff v2.49.2..v2.50.0` over `sandbox_runner.py`,
+`sandbox_certification.py`, `plugin_host.py`, `tests/sandbox/`, `sandbox-escape-linux.yml` and `publish.yml` is empty.
+
+**Outside the boundary:** script scopes (DEC-161, DEC-162), MCP caller authentication (DEC-159, DEC-160) and
+nodus-lang 6.9.0 (#1228). They act on the Nodus guest and on MCP serving, not on the container sandbox, and this suite
+does not exercise them.
+
+**Schema:** Alembic `0022` → `0023`, contract `2026-11-09` → `2027-01-02` (three nullable `caller_limit` columns), so the
+`Upgrade Path Guard` carried meaning this time: it refused the 2.49.2 schema and reconciled it to `0023`. That path is
+`bootstrap-schema`. CI runs the migration itself only on a blank database, where it skips absent tables, so its `ALTER`
+statements were run by hand against a 2.49.2 schema on PostgreSQL 16: upgrade, downgrade and a repeated upgrade all
+passed. All 12 required checks passed on the release PR's head, whose tree is identical to `e821ea9`'s.
+
+**Publish (run `53279467930`):**
+- The `production` environment gate was passed after this suite had finished (suite 09:39Z, PyPI upload 09:42Z).
+- The wheel read back from PyPI (sha256 `21c2016644f7bb1a…`) is version 2.50.0 with `Requires-Dist:
+  nodus-lang==6.9.0`. All 376 of its Python files match the tag. It carries the platform SPA (24 files under
+  `AINDY/platform/dist/`) and no `.nodus/` entry.
+- Boot Smoke on the published wheel installed on **attempt 2**: the simple index lagged one retry.
+- The GitHub release is non-draft (09:44Z on 2027-01-02).
+- The tag is annotated.
