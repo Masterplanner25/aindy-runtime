@@ -1711,6 +1711,7 @@ def execute_nodus_task_payload(
                 memory_ids=memory_context.ids,
                 success_score=success_score,
                 db=db,
+                user_id=normalized_user_id,
             )
         except Exception as exc:
             if logger:

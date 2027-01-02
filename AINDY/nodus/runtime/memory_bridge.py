@@ -253,6 +253,7 @@ class AINDYMemoryBridge:
                     memory_ids=[str(node_id)],
                     success_score=success_score,
                     db=db,
+                    user_id=self._user_id or "",
                 )
             except Exception as exc:
                 logger.warning("[AINDYMemoryBridge.record_outcome] failed: %s", exc)

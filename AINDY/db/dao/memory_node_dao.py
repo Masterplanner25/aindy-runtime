@@ -367,11 +367,11 @@ class MemoryNodeDAO:
             for child_id in children:
                 try:
                     child_uuid = uuid.UUID(str(child_id))
-                    child_exists = (
-                        self.db.query(MemoryNodeModel.id)
-                        .filter(MemoryNodeModel.id == child_uuid)
-                        .first()
-                    )
+                    # Same owner rule as create_link: another owner's node reads as missing.
+                    child_exists = _owner_only_scope(
+                        self.db.query(MemoryNodeModel.id).filter(MemoryNodeModel.id == child_uuid),
+                        user_id,
+                    ).first()
                     if child_exists:
                         link = MemoryLinkModel(
                             source_node_id=db_node.id,
