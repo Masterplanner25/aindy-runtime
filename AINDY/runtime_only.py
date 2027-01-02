@@ -718,10 +718,10 @@ def _mcp_oauth_register_client(name: str, redirect_uris: list[str], public: bool
     raise SystemExit(0)
 
 
-#: Default bind per transport. SSE keeps its historical 0.0.0.0; streamable HTTP binds loopback,
-#: because exposure is the operator's choice (FR-66 design §4) and a non-loopback bind must name
-#: its public host for the Host check (DEC-127).
-_MCP_DEFAULT_HOST = {"sse": "0.0.0.0", "http": "127.0.0.1"}
+#: Default bind per transport: loopback, because exposure is the operator's choice (FR-66 design §4).
+#: Any other bind needs callers to authenticate (DEC-159), and over http must also name its public
+#: host for the Host check (DEC-127).
+_MCP_DEFAULT_HOST = {"sse": "127.0.0.1", "http": "127.0.0.1"}
 
 
 def _run_mcp_server(
@@ -1107,8 +1107,9 @@ def main() -> None:
         "--host",
         default=None,
         help=(
-            "Bind host. Default 0.0.0.0 for sse, 127.0.0.1 for http. Any non-loopback http bind "
-            "needs AINDY_MCP_SERVER_ALLOWED_HOSTS. Ignored for stdio."
+            "Bind host (default 127.0.0.1). Any other bind needs AINDY_MCP_SERVER_MULTI_TENANT=true, "
+            "or AINDY_MCP_OAUTH=on for http; http also needs AINDY_MCP_SERVER_ALLOWED_HOSTS unless "
+            "OAuth is on. Ignored for stdio."
         ),
     )
     mcp_server_parser.add_argument(

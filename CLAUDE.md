@@ -333,6 +333,7 @@ decision; never act on an id from this index alone.** Per-id glosses: `docs/arch
 - `/ready` fails on a short syscall registry; opt-in fail-closed quota (`AINDY_QUOTA_FAIL_CLOSED`, 503): DEC-156
 - FR-15 closed for thread mode; distributed evidence split out (DISTRIBUTED-DISPATCH-EVIDENCE-1): DEC-157
 - In-request events ride the handler's transaction; facts are `independent=True` (own session): DEC-158
+- An MCP server beyond loopback needs per-call credentials (SSE and HTTP): DEC-159
 
 ### Standing rule — not an item
 

@@ -39,6 +39,8 @@ Design (verified against the runtime seams):
   * **Streamable HTTP checks ``Host`` and ``Origin``** (DNS-rebinding protection). On a loopback
     bind only loopback names are accepted; on any other bind the server refuses to start unless
     ``AINDY_MCP_SERVER_ALLOWED_HOSTS`` lists the public host name(s) (DEC-127).
+  * **A bind other than loopback needs per-call authentication** (DEC-159), over SSE and HTTP:
+    per-session identity, or OAuth on HTTP. The single configured identity is loopback or stdio.
 
 MEB-3b (EffectRecord tenant/session attribution columns) records *which* tenant/session
 produced each effect. The per-session ``auth_hook`` here stashes the resolved identity +
@@ -458,11 +460,12 @@ def serve_stdio() -> None:
     server.run(transport="stdio")
 
 
-def serve_sse(host: str = "0.0.0.0", port: int = 8080) -> None:
+def serve_sse(host: str = "127.0.0.1", port: int = 8080) -> None:
     """Serve MCP over SSE/HTTP (blocks). Supports per-session multi-tenant identity."""
     import uvicorn
 
     _refuse_oauth_off_http("sse")
+    _require_caller_authentication("sse", host)
     if not multi_tenant_enabled():
         # Non-multi-tenant SSE still needs a single identity to act as.
         resolve_identity()
@@ -485,6 +488,27 @@ def _refuse_oauth_off_http(transport: str) -> None:
         raise RuntimeError(
             f"AINDY_MCP_OAUTH applies to --transport http only; unset it to serve {transport}."
         )
+
+
+def _require_caller_authentication(transport: str, host: str) -> None:
+    """DEC-159 — refuse a non-loopback bind unless every call carries its own credential.
+
+    With the single configured identity, whoever reaches the port acts as that user. The ``Host``
+    check (DEC-127) is not a substitute: the caller writes that header. Any host not known to be
+    loopback counts as a network bind, including an empty one (all interfaces).
+    """
+    from AINDY.platform_layer.mcp_oauth import oauth_enabled
+
+    if host in _LOOPBACK_HOSTS or multi_tenant_enabled():
+        return
+    if transport == "http" and oauth_enabled():
+        return
+    oauth_hint = ", or AINDY_MCP_OAUTH=on," if transport == "http" else ""
+    raise RuntimeError(
+        f"--transport {transport} on {host!r} needs callers to authenticate. Set "
+        f"AINDY_MCP_SERVER_MULTI_TENANT=true{oauth_hint} so each call acts as its own user, or bind "
+        "127.0.0.1 to serve the single configured identity locally (DEC-159)."
+    )
 
 
 def http_security_settings(host: str):
@@ -536,6 +560,7 @@ def build_http_app(host: str = "127.0.0.1", path: str = "/mcp"):
     if oauth:
         mcp_oauth.public_url()  # fail early on a missing or plain-http public URL
     elif not multi_tenant_enabled():
+        _require_caller_authentication("http", host)
         resolve_identity()  # a single identity to act as, as for SSE
     security = http_security_settings(host)  # before the build: refuse early
     server, mode = _build_server(per_call_identity=True if oauth else None)
