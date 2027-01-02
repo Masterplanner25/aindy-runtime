@@ -178,6 +178,9 @@ aindy-runtime mcp-server --transport sse --host 0.0.0.0 --port 8080
   `127.0.0.1` by default. On any other `--host` the server refuses to start unless
   `AINDY_MCP_SERVER_MULTI_TENANT=true`, or `AINDY_MCP_OAUTH=on` over HTTP. In a container, where
   the process must bind `0.0.0.0` to be reachable, turn on multi-tenant mode and send a platform key.
+- **SSE checks `Host` and `Origin` too (DEC-160).** On loopback only loopback names are accepted (421 or
+  403 otherwise). A local proxy that forwards a public `Host` needs it listed in
+  `AINDY_MCP_SERVER_ALLOWED_HOSTS`. On a network bind the check runs when that list is set.
 - **Requires `nodus-mcp>=0.1.2`** (SSE `/messages/` mount + `auth_hook` header context).
 
 ### Streamable HTTP (FR-66 phase 1)

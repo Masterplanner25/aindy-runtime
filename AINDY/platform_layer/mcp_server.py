@@ -41,6 +41,8 @@ Design (verified against the runtime seams):
     ``AINDY_MCP_SERVER_ALLOWED_HOSTS`` lists the public host name(s) (DEC-127).
   * **A bind other than loopback needs per-call authentication** (DEC-159), over SSE and HTTP:
     per-session identity, or OAuth on HTTP. The single configured identity is loopback or stdio.
+  * **SSE runs the same ``Host``/``Origin`` check** on loopback, and on a network bind once
+    ``AINDY_MCP_SERVER_ALLOWED_HOSTS`` is set (DEC-160).
 
 MEB-3b (EffectRecord tenant/session attribution columns) records *which* tenant/session
 produced each effect. The per-session ``auth_hook`` here stashes the resolved identity +
@@ -469,9 +471,16 @@ def serve_sse(host: str = "127.0.0.1", port: int = 8080) -> None:
     if not multi_tenant_enabled():
         # Non-multi-tenant SSE still needs a single identity to act as.
         resolve_identity()
+    # DEC-160: the HTTP transport's Host/Origin check. A network bind carries per-call credentials
+    # (above), so there it applies once the operator lists the public hosts.
+    checked = host in _LOOPBACK_HOSTS or bool(_csv_env("AINDY_MCP_SERVER_ALLOWED_HOSTS"))
+    security = http_security_settings(host) if checked else None
     server, mode = _build_server()
+    app = server.run_sse_app()
+    if security is not None:
+        app = _with_transport_security(app, security)
     logger.info("[mcp-server] SSE on %s:%d, %s", host, port, mode)
-    uvicorn.run(server.run_sse_app(), host=host, port=port)
+    uvicorn.run(app, host=host, port=port)
 
 
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1", "[::1]")
@@ -488,6 +497,28 @@ def _refuse_oauth_off_http(transport: str) -> None:
         raise RuntimeError(
             f"AINDY_MCP_OAUTH applies to --transport http only; unset it to serve {transport}."
         )
+
+
+def _with_transport_security(app, security):
+    """Run the SDK's ``Host``/``Origin`` check before ``app``.
+
+    nodus-mcp's ``run_sse_app()`` takes no security settings, so the check wraps the app and
+    covers both SSE endpoints (the event stream and ``/messages/``).
+    """
+    from mcp.server.transport_security import TransportSecurityMiddleware
+    from starlette.requests import Request
+
+    check = TransportSecurityMiddleware(security)
+
+    async def _checked(scope, receive, send):
+        if scope["type"] == "http":
+            refusal = await check.validate_request(Request(scope, receive), is_post=False)
+            if refusal is not None:
+                await refusal(scope, receive, send)
+                return
+        await app(scope, receive, send)
+
+    return _checked
 
 
 def _require_caller_authentication(transport: str, host: str) -> None:
@@ -512,7 +543,7 @@ def _require_caller_authentication(transport: str, host: str) -> None:
 
 
 def http_security_settings(host: str):
-    """The ``Host``/``Origin`` check for the streamable HTTP app (DEC-127). Fails closed.
+    """The ``Host``/``Origin`` check (DEC-127; also SSE's, DEC-160). Fails closed.
 
     * ``AINDY_MCP_SERVER_ALLOWED_HOSTS`` set: exactly those ``Host`` values (``name`` or
       ``name:port``; ``name:*`` for any port), and ``AINDY_MCP_SERVER_ALLOWED_ORIGINS`` for a

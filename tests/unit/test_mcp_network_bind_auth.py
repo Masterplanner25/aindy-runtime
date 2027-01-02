@@ -1,4 +1,4 @@
-"""DEC-159 — an MCP server bound beyond loopback needs every call to carry a credential.
+"""DEC-159, DEC-160 — who can reach an MCP server: the bind rule and the SSE Host check.
 
 With the single configured identity, whoever reaches the port acts as that user, so that mode is
 served on loopback (or stdio) only. Each refusal is paired with a control that does start, so a
@@ -6,6 +6,7 @@ server that never starts cannot pass.
 """
 from __future__ import annotations
 
+import asyncio
 import sys
 
 import pytest
@@ -91,3 +92,115 @@ def test_the_cli_reports_the_refusal(single_identity, served, capsys, transport)
     assert exit_info.value.code == 1
     assert "AINDY_MCP_SERVER_MULTI_TENANT=true" in capsys.readouterr().err
     assert served == []
+
+
+# -- SSE's Host/Origin check (DEC-160) ---------------------------------------------------------
+
+
+def _sse_status(app, method: str, path: str, host: str, origin: str | None = None) -> int:
+    """The status ``app`` answers, driven as ASGI. An accepted SSE stream never ends by itself, so
+    the request is cancelled as soon as the response starts."""
+    statuses: list[int] = []
+
+    headers = [(b"host", host.encode()), (b"content-type", b"application/json")]
+    if origin:
+        headers.append((b"origin", origin.encode()))
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method, "scheme": "http",
+        "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "", "headers": headers,
+        "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 8080),
+    }
+
+    async def _drive():
+        started = asyncio.Event()
+        bodies = [{"type": "http.request", "body": b"", "more_body": False}]
+
+        async def _receive():
+            if bodies:
+                return bodies.pop()
+            await asyncio.Event().wait()  # a client that stays connected
+
+        async def _send(message):
+            if message["type"] == "http.response.start":
+                statuses.append(message["status"])
+                started.set()
+
+        request = asyncio.ensure_future(app(scope, _receive, _send))
+        try:
+            await asyncio.wait_for(started.wait(), 10)
+        finally:
+            request.cancel()
+            await asyncio.gather(request, return_exceptions=True)
+
+    asyncio.run(_drive())
+    return statuses[0]
+
+
+#: (method, path, what an accepted request answers): /messages/ without a session id is a 400.
+SSE_ENDPOINTS = [("GET", "/sse", 200), ("POST", "/messages/", 400)]
+
+
+@pytest.mark.parametrize("method, path, accepted", SSE_ENDPOINTS)
+def test_loopback_sse_accepts_loopback_names_only(single_identity, served, monkeypatch, method, path, accepted):
+    monkeypatch.delenv("AINDY_MCP_SERVER_ALLOWED_HOSTS")
+    mcp_server.serve_sse()
+    app = served[0][0]
+
+    assert _sse_status(app, method, path, "127.0.0.1:8080") == accepted  # control
+    assert _sse_status(app, method, path, "localhost:8080", "http://localhost:3000") == accepted  # control
+    assert _sse_status(app, method, path, "foreign.example") == 421
+    assert _sse_status(app, method, path, "127.0.0.1:8080", "https://foreign.example") == 403
+
+
+def test_network_sse_checks_the_listed_hosts(single_identity, served, monkeypatch):
+    monkeypatch.setenv("AINDY_MCP_SERVER_MULTI_TENANT", "true")
+    mcp_server.serve_sse(host="0.0.0.0")
+    app = served[0][0]
+
+    assert _sse_status(app, "GET", "/sse", "mcp.example.test") == 200  # control
+    assert _sse_status(app, "GET", "/sse", "foreign.example") == 421
+
+
+def test_network_sse_starts_with_no_listed_hosts(single_identity, served, monkeypatch):
+    """Its callers carry credentials (DEC-159), so the list stays optional there."""
+    monkeypatch.setenv("AINDY_MCP_SERVER_MULTI_TENANT", "true")
+    monkeypatch.delenv("AINDY_MCP_SERVER_ALLOWED_HOSTS")
+    mcp_server.serve_sse(host="0.0.0.0")
+
+    assert _sse_status(served[0][0], "GET", "/sse", "anything.example") == 200
+
+
+def test_a_real_client_still_works_over_loopback_sse(single_identity, served, monkeypatch):
+    """Both endpoints through the check, with the SDK's own client: connect, initialize, list."""
+    import socket
+    import threading
+    import time
+
+    from mcp import ClientSession
+    from mcp.client.sse import sse_client
+
+    monkeypatch.delenv("AINDY_MCP_SERVER_ALLOWED_HOSTS")
+    mcp_server.serve_sse()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(served[0][0], host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    async def _list():
+        async with sse_client(f"http://127.0.0.1:{port}/sse") as streams:
+            async with ClientSession(streams[0], streams[1]) as session:
+                await session.initialize()
+                return [tool.name for tool in (await session.list_tools()).tools]
+
+    try:
+        deadline = time.monotonic() + 15
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert server.started
+        assert asyncio.run(asyncio.wait_for(_list(), 30)) == ["nodus_memory_list"]
+    finally:
+        server.should_exit = True
+        server.force_exit = True
+        thread.join(10)
